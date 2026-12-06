@@ -107,13 +107,9 @@ data class TextNote(
 ) : Annot {
     val lines: List<String> get() = text.split('\n')
 
-    /** Rotates an offset in points (x right, y down) by -rot, the way the text is drawn. */
-    fun turn(x: Float, y: Float): Pair<Float, Float> = when (rot) {
-        90 -> y to -x
-        180 -> -x to -y
-        270 -> -y to x
-        else -> x to y
-    }
+    /** Turns an offset in points (x right, y down) so it runs along the text, which stays upright. */
+    fun turn(x: Float, y: Float): Pair<Float, Float> =
+        PageFrame.upright(x.toDouble(), y.toDouble(), rot).let { it.x.toFloat() to it.y.toFloat() }
 
     override fun bounds(pw: Float, ph: Float): NRect {
         val w = lines.maxOf { TextMeasure.width(it, size) }.coerceAtLeast(size)
