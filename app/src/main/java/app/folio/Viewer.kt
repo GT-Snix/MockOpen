@@ -464,16 +464,15 @@ fun Viewer(vm: EditorVM) {
 
 /** Places the signature centred on [at], upright as the page is currently shown. */
 private fun placeSignature(sig: EditorVM.Signature, at: Pt, page: PageRef, style: ToolStyle): Ink {
-    val shownW = if (page.rot % 180 == 0) page.w else page.h
+    val shownW = PageFrame(page.w.toDouble(), page.h.toDouble(), applied = page.rot).shownWidth.toFloat()
     val sw = shownW * 0.32f
     val sh = sw * sig.aspect
-    val probe = TextNote(0, at, "", 0f, 0, page.rot)
     return Ink(
         Ids.next(),
         sig.strokes.map { s ->
             s.map {
-                val (dx, dy) = probe.turn((it.x - 0.5f) * sw, (it.y - 0.5f) * sh)
-                Pt(at.x + dx / page.w, at.y + dy / page.h)
+                val d = PageFrame.upright(((it.x - 0.5f) * sw).toDouble(), ((it.y - 0.5f) * sh).toDouble(), page.rot)
+                Pt(at.x + d.x.toFloat() / page.w, at.y + d.y.toFloat() / page.h)
             }
         },
         style.color,
