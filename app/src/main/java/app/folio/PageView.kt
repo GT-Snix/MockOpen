@@ -68,13 +68,15 @@ fun PageView(
     onSelect: (Long?) -> Unit = {},
     onTap: (Pt, Annot?) -> Unit = { _, _ -> },
 ) {
-    val rot = page.rot
-    val odd = rot % 180 != 0
+    val frame = PageFrame(page.w.toDouble(), page.h.toDouble(), applied = page.rot)
+    val rot = frame.applied
     val dw = displayWidthPx
-    val dh = if (odd) dw * page.w / page.h else dw * page.h / page.w
-    val cw = if (odd) dh else dw
-    val ch = if (odd) dw else dh
-    val scale = cw / page.w
+    val dh = frame.screenHeight(dw.toDouble()).toFloat()
+    val ppp = frame.pixelsPerPoint(dw.toDouble())
+    // the page drawn in mark space, before the canvas turns it by the applied rotation
+    val cw = (frame.width * ppp).toFloat()
+    val ch = (frame.height * ppp).toFloat()
+    val scale = ppp.toFloat()
 
     // Render in coarse width steps so small zoom changes reuse the same bitmap.
     val bucket = (ceil(cw / 384f).toInt() * 384).coerceIn(384, 2688)
@@ -96,17 +98,8 @@ fun PageView(
     val select by rememberUpdatedState(onSelect)
     val tap by rememberUpdatedState(onTap)
 
-    fun norm(o: Offset): Pt {
-        val x = o.x - dw / 2
-        val y = o.y - dh / 2
-        val (rx, ry) = when (rot) {
-            90 -> y to -x
-            180 -> -x to -y
-            270 -> -y to x
-            else -> x to y
-        }
-        return Pt((rx + cw / 2) / cw, (ry + ch / 2) / ch)
-    }
+    fun norm(o: Offset): Pt =
+        frame.screenToMark(o.x.toDouble(), o.y.toDouble(), dw.toDouble()).let { Pt(it.x.toFloat(), it.y.toFloat()) }
 
     fun hit(p: Pt): Annot? {
         val padX = 6f / cur.w
