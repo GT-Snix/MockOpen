@@ -9,9 +9,9 @@ That branch is never merged; only this file lands on main.
 | A | Can each mark type be saved as an annotation with its own appearance stream? | step (b) | **PASS** (emulator) |
 | B | Which annotations does Android's PdfRenderer draw? | step (b) | **Done**, emulator and phone; one difference (see B) |
 | D | Does PdfRenderer's page size match the file's own boxes and rotation? | step (b) | **PASS**, emulator and phone, identical |
-| C | Do Android's text APIs agree with pdfbox's character boxes? | nothing | not run yet |
-| E | Which TIFF decoder, under which licence? | nothing | not run yet |
-| F | Form filling, AES-256 passwords, opening protected PDFs with pdfbox-android | v0.4 | not run yet |
+| C | Do Android's text APIs agree with pdfbox's character boxes? | nothing | **Done** (emulator); found a Folio bug on rotated pages; API 28 not tested |
+| E | Which TIFF decoder, under which licence? | nothing | **Done**: TiffRenderer decodes all 16 test files; costs ~5.2 MB of APK |
+| F | Form filling, AES-256 passwords, opening protected PDFs with pdfbox-android | v0.4 | **PASS** (emulator), one limit: non-Latin text in standard-font fields |
 
 B and D ran on the emulator and on a real phone. Both devices are Android 16 (API 36), so PdfRenderer's
 behaviour on API 28 to 35 is **untested**, although Folio promises to run from API 28 (listed as a risk in
@@ -124,8 +124,9 @@ the other 58 pages with `RenderParams`) is identical on both devices. Both are A
 builds (emulator `BE2A.250530`, phone `BP2A.250605`), so PdfRenderer's behaviour can change between
 builds of the same Android version, most likely through updates to the PDF module.
 
-- `RENDER_MODE_FOR_DISPLAY` and `RENDER_MODE_FOR_PRINT` draw **no annotation of any kind**, with or
-  without an appearance stream, whatever the flags.
+- `RENDER_MODE_FOR_DISPLAY` and `RENDER_MODE_FOR_PRINT` draw **none of the tested annotation types**
+  (Square, Ink, FreeText, Highlight, Stamp), with or without an appearance stream, whatever the flags.
+  Form fields are different: spike F found that PdfRenderer draws them.
 - With `RenderParams` flags (Android 15+), PdfRenderer draws **only** FreeText with an appearance stream
   (and, on the phone, without one) and Highlight (with or without one). It never draws Square, Ink or Stamp. Hidden and NoView are
   respected.
@@ -206,18 +207,130 @@ annotations read back.
 
 ---
 
-## C. Text APIs versus pdfbox (not run yet)
+## C. Text APIs versus pdfbox
 
-Planned: compare Android 15+ `PdfRenderer.Page.getTextContents` boxes with pdfbox's per-character boxes
-on the baseline files, in mark space. The API 28 part is **not tested**: no API 28 emulator is installed
-on this Mac (your decision: skip it).
+**Question.** Android 15 added text APIs to PdfRenderer (`getTextContents`, `searchText`). Do they agree
+with the text and character boxes Folio gets from pdfbox (`PdfOps.extractText`, used for search and
+copy)?
 
-## E. TIFF decoder (not run yet)
+**Method.** Emulator only (API 36), as agreed. Files: `plain.pdf`, `rotate90.pdf`, `cropbox.pdf` and the
+24 pages of `spike_d.pdf` (rotations 0, 90, 180, 270, -90, 450 with four box setups). For each page:
+the full text from both, and the boxes for "quick brown fox", "lazy dog" and "Top left is red" from
+Folio's `PageText.find` and from Android's `searchText`, compared in points in mark space. Both boxes
+were then drawn on Android's own render of the page to see which is right. The API 28 part is **not
+tested** (no API 28 emulator; your decision).
 
-## F. Forms and passwords with pdfbox-android (not run yet)
+**Result.**
 
-Must PASS before v0.4: fill AcroForm fields (text, checkbox, radio, dropdown), set an AES-256 password,
-and open a password-protected PDF.
+- **Text:** the same characters on every page. The order differs on rotated pages: Android reads in the
+  order the page is *shown* (on a 90° page the "Folio baseline" line comes first, on a 180° page the
+  column numbers run 8 to 0); pdfbox reads in the order the file *stores* the text.
+- **Matches:** both find the same number of matches for every query on every page.
+- **Boxes, unrotated pages** (any box setup): within 1.2 pt on every edge. The small difference is
+  Folio's box height rule (font size times 0.7 above the baseline, 0.2 below).
+- **Boxes, rotated pages:** Android's box sits on the text; **Folio's does not**.
+
+  | Built-in rotation | Folio's box versus the text |
+  |---|---|
+  | 90 and 450 | zero width (a vertical line), shifted about 10 pt along the line |
+  | 180 | right size, shifted about 8 pt in both directions |
+  | 270 and -90 | zero width, shifted 11 pt |
+
+  The differences are identical whatever the box setup (inset or outside CropBox, offset MediaBox), so
+  the CropBox handling is right and the rotation handling is wrong.
+- `getTextContents` returned one block per page with **no bounds at all**, so it cannot give character
+  boxes. Only `searchText` gives boxes, and only for a search, not per character.
+
+**What it means for Folio.**
+
+- **Existing bug, found by this spike:** search highlights on pages with a built-in rotation are drawn in
+  the wrong place (a thin line, or shifted). Recorded in `docs/KNOWN_ISSUES.md`. It gets its own fix
+  commit with tests, separate from the refactor; the fix belongs with the page-coordinates work, since
+  it is rotation maths.
+- Android's text APIs can't replace pdfbox: they exist only on API 35+, give no per-character boxes,
+  and the API 28 behaviour is untested. pdfbox stays the text source; `searchText` is a useful
+  reference in tests on API 35+.
+
+## E. TIFF decoder
+
+**Question.** Android can't open TIFF files (common for scans and faxes). Which decoder should Folio use,
+and is its licence acceptable?
+
+**Candidates.**
+
+| Library | How | Licence | State (7 Dec 2026) |
+|---|---|---|---|
+| Android `ImageDecoder` | platform | - | what Folio uses for images today |
+| [tiff-java](https://github.com/ngageoint/tiff-java) `mil.nga:tiff:3.0.0` | pure Java, 62 KB | MIT | last release Jan 2022, on Maven Central |
+| [TiffRenderer](https://github.com/lucf15/TiffRenderer) `io.github.lucf15:tiffrenderer:4.0.0` | libtiff 4.7.2 + IJG libjpeg 10 + libwebp 1.6.0, native | Apache-2.0; bundled libs under the libtiff, IJG and BSD-3 licences | released Nov 2026, single maintainer, 4 stars, on Maven Central |
+| [Android-TiffBitmapFactory](https://github.com/Beyka/Android-TiffBitmapFactory) | libtiff, native | MIT | **not obtainable**: published only to JCenter, which is gone |
+
+All three usable licences are permissive and allow use in Folio. The IJG licence asks that the
+documentation say "this software is based in part on the work of the Independent JPEG Group"; libtiff's
+asks that its copyright notice be kept.
+
+**Method.** 16 test files made with libtiff's own tools (`tools/spike/tiff_fixtures.sh` on branch
+`spike/c-e-f`), each 600 x 400 with a lopsided pattern: RGB uncompressed, LZW, LZW with predictor,
+Deflate, Deflate with predictor, PackBits, JPEG (YCbCr), JPEG (RGB), tiled LZW, 16-bit RGB, grayscale
+uncompressed and LZW, black-and-white uncompressed, CCITT G3 and G4 (fax), palette, and a 3-page file
+(RGB, gray, G4). Each decode was compared pixel by pixel with a PNG reference from macOS.
+
+**Result.** Emulator, API 36.
+
+| | Decoded | Failed | Time per page |
+|---|---|---|---|
+| Android `ImageDecoder` | 0 of 16 | all | - |
+| tiff-java | 11 of 16 | black-and-white (uncompressed, G3, G4), both JPEG, and the 3-page file (because of its G4 page) | 78 to 613 ms |
+| TiffRenderer | **16 of 16**, all 3 pages of the multi-page file | none | 8 to 26 ms (105 ms for the first call) |
+
+TiffRenderer's output matches the reference exactly for every lossless file; JPEG differs by 0.69 on
+average (out of 255), as expected for JPEG; the palette file differs by 1.0 on average, from colour table
+rounding (tiff-java the same). tiff-java also hands back raw samples, so Folio would have to write the
+colour conversion itself (as the spike did).
+
+**Cost.** TiffRenderer adds a native library per CPU type: 1.28 MB (arm64-v8a), 0.96 MB
+(armeabi-v7a), 1.51 MB (x86), 1.49 MB (x86_64), plus 137 KB of classes and kotlinx-coroutines (not
+used by Folio today). Folio's APK keeps native libraries uncompressed, so all four would add **about
+5.2 MB** to today's 9.9 MB APK. Keeping only the two ARM types (real phones) makes it about 2.2 MB;
+compressing them makes it about 2.4 MB for all four, at the cost of unpacking on install.
+
+**What it means for Folio.** TiffRenderer is the only candidate that opens scans and faxes, and it is
+fast. Its risks are size and a young, single-maintainer project. The choice (and whether to cut CPU
+types) is yours; it blocks nothing in the refactor.
+
+## F. Forms and passwords with pdfbox-android
+
+**Question.** Must PASS before v0.4: can pdfbox-android fill AcroForm fields, set an AES-256 password,
+and open a password-protected PDF?
+
+**Method.** Emulator, API 36. `form.pdf` (made by `tools/spike/form_fixtures.py`): a text field, a
+checkbox, a two-button radio group and a dropdown, each with appearance streams. Password files made by
+another program: macOS PDFKit (`tools/spike/encrypt.swift`), one with a user password, one with only an
+owner password. pdfbox's outputs were then checked by macOS PDFKit as an independent reader.
+
+**Result: PASS.**
+
+- **Fill:** text "Zoe Smith", checkbox on, radio "large", dropdown "Green": all written, read back
+  correctly by pdfbox and by PDFKit, and shown by Android's PdfRenderer.
+- **Limit:** filling the text field with "Zoë Ωmega" fails (`U+03A9 is not available in the font
+  Helvetica, encoding: WinAnsiEncoding`). Fields that use the standard fonts only take Latin-1 text; for
+  other scripts Folio would have to add an embedded font to the form first.
+- **Flatten:** works; no fields or widgets remain and the values are drawn into the page.
+- **AES-256:** pdfbox writes `/V 5 /R 6`, `AESV3`, 256-bit (AES-128 also works: `/V 4 /R 4`,
+  `AESV2`). pdfbox refuses no password and a wrong password, opens with the right one with all values
+  intact. PDFKit does the same, so other readers can open Folio's files.
+- **Opening other programs' password files:** PDFKit writes RC4 128-bit (`/V 2 /R 3`). pdfbox opens the
+  user-password file only with the right password, and the owner-only file with no password (as readers
+  should). Removing the password and saving works.
+- **PdfRenderer and passwords:** without a password it throws `SecurityException: Password required`.
+  On Android 15+ it opens with `LoadParams.setPassword`. **Before Android 15 PdfRenderer has no way to
+  take a password**, so on API 28 to 34 Folio would have to decrypt with pdfbox into a private temporary
+  copy before it can show the pages.
+- **Found along the way:** PdfRenderer **does** draw form fields (widget annotations) with their filled
+  values in display mode, unlike the markup annotations tested in spike B. On Android 15+ it also lists
+  them (`getFormWidgetInfos`) with their values.
+- The checkbox showed "4" instead of a tick in PdfRenderer: a mistake in the test file (its appearance
+  stream uses the ZapfDingbats font without declaring it), not a pdfbox or Android problem.
 
 ---
 
