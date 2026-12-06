@@ -1,8 +1,9 @@
 #!/bin/sh
 # Compares a new capture with the baseline: compare.sh <baseline-dir> <new-dir> [side-by-side-dir]
 # PASS per fixture needs every image to pass the pixel check and the structure to match exactly.
-cd "$(dirname "$0")"; BIN=../../testdata/.bin
-BASE=$1; NEW=$2; SBS=${3:-$NEW/failures}; mkdir -p "$SBS"; fail=0
+abspath() { case "$1" in /*) echo "$1";; *) echo "$PWD/$1";; esac; }
+BASE=$(abspath "$1"); NEW=$(abspath "$2"); SBS=$(abspath "${3:-$NEW/failures}")
+cd "$(dirname "$0")"; BIN=../../testdata/.bin; mkdir -p "$SBS"; fail=0
 for name in plain rotate90 cropbox marks rotated-marks; do
   ok=1; notes=""
   for img in "$BASE"/$name-*.png; do

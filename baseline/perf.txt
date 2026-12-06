@@ -1,0 +1,5 @@
+apk: pre-refactor.apk  sha256: 1fc9038c86cda90b
+open-to-first-page runs (ms): 566 391 394 418 381
+open-to-first-page median: 394 ms
+total PSS after open: 96667 KB
+total PSS at page 200: 143035 KB

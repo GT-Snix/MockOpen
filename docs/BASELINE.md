@@ -105,3 +105,16 @@ Runs land in `testdata/runs/<timestamp>/` (not in git).
 
 To redo the baseline itself, use the APK built from the tag, kept at `testdata/pre-refactor.apk`
 (not in git; rebuild it from the tag with `git checkout pre-refactor && ./build.sh` if lost).
+
+## Baseline results (tag `pre-refactor`)
+
+Captured on 7 Dec 2026 from `testdata/pre-refactor.apk` (SHA-256 `1fc9038c…38f0`).
+
+| Measure | Value |
+|---|---|
+| Open to first page, `big200.pdf` (5 runs) | 566, 391, 394, 418, 381 ms; median **394 ms** |
+| Total PSS after opening | 96,667 KB |
+| Total PSS with page 200 on screen | 143,035 KB |
+
+Saved structure: Folio writes an explicit `/Rotate` and a CropBox on every page it saves. For
+`rotated-marks.pdf` page 1 is saved with `/Rotate 180` (built-in 90 plus applied 90) and page 2 with 90.

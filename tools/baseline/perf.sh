@@ -4,8 +4,9 @@
 # page 1's photo turns colourful. Resolution is one screen grab (~100 ms on the pinned emulator). 5 runs, median.
 # Memory: dumpsys meminfo TOTAL PSS after opening, and after scrolling to page 200.
 set -e
+abspath() { case "$1" in /*) echo "$1";; *) echo "$PWD/$1";; esac; }
+APK=$(abspath "$1"); OUT=$(abspath "$2")
 cd "$(dirname "$0")"
-APK=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); OUT=$2
 FX=../../testdata
 . ./ui.sh
 sh ./emulator_setup.sh >/dev/null

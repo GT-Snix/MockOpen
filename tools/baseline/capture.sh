@@ -3,8 +3,9 @@
 # For each fixture: fresh app data, open through the system picker, optional applied rotation, optional marks,
 # screenshot, Save over the original, pull the saved PDF, render it and dump its structure.
 set -e
+abspath() { case "$1" in /*) echo "$1";; *) echo "$PWD/$1";; esac; }
+APK=$(abspath "$1"); OUT=$(abspath "$2")
 cd "$(dirname "$0")"
-APK=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); OUT=$2
 ROOT=../..; FX=$ROOT/testdata; BIN=$FX/.bin
 mkdir -p "$OUT" "$BIN"
 for s in render structure compare; do [ "$BIN/$s" -nt "$s.swift" ] || swiftc -O -o "$BIN/$s" "$s.swift"; done

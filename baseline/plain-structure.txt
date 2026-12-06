@@ -1,0 +1,3 @@
+pages 2
+p1 rotate=0 media=[0 0 612 792] crop=[0 0 612 792] annots=0
+p2 rotate=0 media=[0 0 612 792] crop=[0 0 612 792] annots=0

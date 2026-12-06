@@ -1,0 +1,15 @@
+# Inputs: test files and the APK built from tag pre-refactor (these must never change)
+ef9d3c8774eadda5c391a60bb6a5d6749a0e4bceb9b5e1e9944f8e39a133e6e7  big200.pdf
+1d4ddf783aa4b937eb5d42e02cfec175eb32653f586fe41e08f42018972f17c5  cropbox.pdf
+fc84d385bc92cca50171957f07465a6cd5a5373b3d42f0f3adf2782f4be204d3  marks.pdf
+a8f574cd73786656e55dd3fc9c06c3b05de4bd948c15984b4eb0abd270c4e30b  plain.pdf
+6b70466be023db3f40db8c087c4429c29475f0a051c557db921fbb6cc8fd4125  rotate90.pdf
+1f7c462985c360150cbd24aa0c6b8532a29748313ebb8677152faa9cbfd935cc  rotated-marks.pdf
+1fc9038c86cda90b0595bcc3d74a7428ed58d24608db2f5d6824f5b3381338f0  pre-refactor.apk
+
+# Saved PDFs from the baseline capture (informational: a new document ID is written on every save, so these differ run to run)
+175738927056ad6cfa8ce1a048534467fc1c5074a6113b55b352a682beafcc5e  cropbox-saved.pdf
+1720dcf06743dc0b5642bc11ebcddb1633a720e7fc97cc715fdeae03b31898fe  marks-saved.pdf
+7581a18d9d8bfe83448d2765769e2c3194195df2338f22737d75107d54b999d6  plain-saved.pdf
+bf9f510670d6fb8d9facc8837253231cc5c531185507ef50953c39d283d3d9be  rotate90-saved.pdf
+13639f9e04d14295a3aede30ccd0bf898e3e76ad7c525909b36693315352dd87  rotated-marks-saved.pdf
