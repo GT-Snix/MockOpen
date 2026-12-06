@@ -9,3 +9,6 @@ local.properties
 node_modules/
 package.json
 package-lock.json
+testdata/big200.pdf
+testdata/.bin/
+testdata/runs/
