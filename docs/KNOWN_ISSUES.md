@@ -16,3 +16,15 @@ in Folio. The page opens as if they weren't there.
   refactor: the refactor keeps every behaviour exactly as it is.
 - **Saving:** annotations from other apps are not lost when Folio saves; pages are copied with their
   annotations. They are just not shown. (Not yet verified with a test.)
+
+## Risk: PdfRenderer is untested below Android 16
+
+Folio's minimum is Android 9 (API 28), but every PdfRenderer check so far (the refactor baseline, spikes
+B and D) ran on Android 16 (API 36) only: the emulator and one Xiaomi phone.
+
+- **Why it matters:** PdfRenderer is part of the platform, and on recent Android it is updated
+  separately from the system. Spike B already found two API 36 builds that draw a FreeText annotation
+  differently. Page sizes, rotation and what gets drawn on API 28 to 35 are assumed, not checked.
+- **Found:** spikes B and D, 7 Dec 2026.
+- **To close it:** run `tools/spike/phone.sh` (branch `spike/a-b-d`) on a device or emulator for at least
+  API 28 and one of API 29 to 34, and add the results to `docs/SPIKE.md`.

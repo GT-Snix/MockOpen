@@ -7,13 +7,15 @@ That branch is never merged; only this file lands on main.
 | Spike | Question | Gates | Status |
 |---|---|---|---|
 | A | Can each mark type be saved as an annotation with its own appearance stream? | step (b) | **PASS** (emulator) |
-| B | Which annotations does Android's PdfRenderer draw? | step (b) | **Done, emulator only** |
-| D | Does PdfRenderer's page size match the file's own boxes and rotation? | step (b) | **PASS, emulator only** |
+| B | Which annotations does Android's PdfRenderer draw? | step (b) | **Done**, emulator and phone; one difference (see B) |
+| D | Does PdfRenderer's page size match the file's own boxes and rotation? | step (b) | **PASS**, emulator and phone, identical |
 | C | Do Android's text APIs agree with pdfbox's character boxes? | nothing | not run yet |
 | E | Which TIFF decoder, under which licence? | nothing | not run yet |
 | F | Form filling, AES-256 passwords, opening protected PDFs with pdfbox-android | v0.4 | not run yet |
 
-B and D stay "emulator only" until they have run on a real phone (see the end of this file).
+B and D ran on the emulator and on a real phone. Both devices are Android 16 (API 36), so PdfRenderer's
+behaviour on API 28 to 35 is **untested**, although Folio promises to run from API 28 (listed as a risk in
+`docs/KNOWN_ISSUES.md`).
 
 ## Test device
 
@@ -24,6 +26,16 @@ B and D stay "emulator only" until they have run on a real phone (see the end of
 | Android / API | 16 / 36 |
 | Screen | 1080 x 2400, density 420 |
 | Libraries | pdfbox-android 2.0.27.0; PdfRenderer from the platform |
+
+| Phone (B and D only) | |
+|---|---|
+| Model | Xiaomi 25057PC09I (POCO) |
+| Build | `POCO/spring_p_in/spring:16/BP2A.250605.031.A3/OS3.0.305.0.WOUINXM:user/release-keys` |
+| Android / API | 16 / 36 |
+| Screen | 1080 x 2340, density 401 |
+
+The phone ran the same spike build on byte-identical input files (`spike_b.pdf`, `spike_d.pdf`, same
+SHA-256 as on the emulator).
 
 Mac-side references: PDFKit page drawing (`tools/baseline/render.swift`) and Quick Look thumbnails
 (`qlmanage -t`), which use the same engine as Preview.
@@ -47,7 +59,8 @@ CropBox clipped to the MediaBox (or the MediaBox when there is no CropBox), swap
 rotation is 90 or 270. It also recorded what pdfbox reports, and rendered each page. The renders were
 compared with PDFKit's on the Mac.
 
-**Result.** All 24 sizes match.
+**Result.** All 24 sizes match, on the emulator and on the phone. The phone's result file is
+identical to the emulator's, line for line.
 
 | Box setup | PdfRenderer size (rot 0 / 90) | Computed | pdfbox CropBox |
 |---|---|---|---|
@@ -85,7 +98,8 @@ does, Folio would draw each mark twice; if it doesn't, Folio must draw them itse
 annotation's 40,000-pixel area. pdfbox's own renderer ran as a control, to prove the annotations are
 valid and drawable.
 
-**Result.** Magenta pixels: display / print / RenderParams / pdfbox control.
+**Result.** Magenta pixels: display / print / RenderParams / pdfbox control. Emulator figures; the phone
+matched every cell except the two marked †.
 
 | Subtype | AP | none | Print | Hidden | NoView | Print+Hidden | Print+NoView |
 |---|---|---|---|---|---|---|---|
@@ -94,18 +108,26 @@ valid and drawable.
 | Ink | yes | 0 / 0 / 0 / 40000 | 0 / 0 / 0 / 40000 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
 | Ink | no | 0 / 0 / 0 / 5206 | 0 / 0 / 0 / 5206 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
 | FreeText | yes | 0 / 0 / **40000** / 40000 | 0 / 0 / **40000** / 40000 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
-| FreeText | no | 0 / 0 / 0 / 40000 | 0 / 0 / 0 / 40000 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| FreeText | no | 0 / 0 / 0† / 40000 | 0 / 0 / 0† / 40000 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
 | Highlight | yes | 0 / 0 / **40000** / 40000 | 0 / 0 / **40000** / 40000 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
 | Highlight | no | 0 / 0 / **40000** / 40000 | 0 / 0 / **40000** / 40000 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
 | Stamp | yes | 0 / 0 / 0 / 40000 | 0 / 0 / 0 / 40000 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
 | Stamp | no | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
 
-The black reference square rendered on every page in every mode.
+The black reference square rendered on every page in every mode, on both devices.
+
+**Difference between devices (†).** FreeText **without** an appearance stream, flags none (page 31) and
+Print (page 32), rendered with `RenderParams` annotation flags: emulator 0 magenta pixels, phone 40,000.
+The phone's PdfRenderer builds its own appearance for such a text box; the emulator's draws nothing. With
+Hidden or NoView it stays hidden on both. Every other case (all 60 pages in display and print mode, and
+the other 58 pages with `RenderParams`) is identical on both devices. Both are API 36 on different
+builds (emulator `BE2A.250530`, phone `BP2A.250605`), so PdfRenderer's behaviour can change between
+builds of the same Android version, most likely through updates to the PDF module.
 
 - `RENDER_MODE_FOR_DISPLAY` and `RENDER_MODE_FOR_PRINT` draw **no annotation of any kind**, with or
   without an appearance stream, whatever the flags.
 - With `RenderParams` flags (Android 15+), PdfRenderer draws **only** FreeText with an appearance stream
-  and Highlight (with or without one). It never draws Square, Ink or Stamp. Hidden and NoView are
+  (and, on the phone, without one) and Highlight (with or without one). It never draws Square, Ink or Stamp. Hidden and NoView are
   respected.
 - The Print flag makes no difference to any of PdfRenderer's modes.
 - The pdfbox control draws every annotation that has an appearance stream, generates Square, Ink,
@@ -116,11 +138,12 @@ The black reference square rendered on every page in every mode.
 - No double drawing: as long as Folio renders with `RENDER_MODE_FOR_DISPLAY` (as it does today), the page
   bitmap never contains annotations, and Folio draws marks itself.
 - Folio must not switch on `RenderParams` annotation flags while it draws marks itself: on Android 15+
-  that would draw saved text boxes and highlights twice.
+  that would draw saved text boxes and highlights twice. What those flags draw also differs between
+  builds, so they are not a stable way to show other apps' annotations either.
 - **Existing behaviour, found by this spike:** Folio today shows no annotations from other apps at all.
   A PDF someone highlighted in Acrobat or Preview opens in Folio without its highlights, notes or
   drawings. Once marks are read back from annotations (spike A), annotations Folio doesn't understand
-  still need a way to be shown. That is a decision for the next question round.
+  still need a way to be shown. Recorded in `docs/KNOWN_ISSUES.md`; planned for v0.3, not the refactor.
 
 ## A. Marks as annotations with appearance streams
 
@@ -200,27 +223,17 @@ and open a password-protected PDF.
 
 ## Running B and D on a real phone
 
-Results above are "emulator only" until this is done. PdfRenderer is part of the platform (and, on newer
-Android, an updatable module), so a phone on a different Android version can behave differently.
+Done on 7 Dec 2026; results above. To repeat on another phone (for example one on Android 9 to 15):
+enable USB debugging, connect only that phone, then on the Mac:
 
-1. On the phone: Settings > About phone > tap Build number 7 times; then Settings > System > Developer
-   options > turn on **USB debugging**.
-2. Stop the emulator, connect the phone by USB, accept the "Allow USB debugging?" prompt on the phone.
-3. On the Mac:
+```sh
+git checkout spike/a-b-d
+JAVA_HOME=$(/usr/libexec/java_home -v 21) ANDROID_HOME=/opt/homebrew/share/android-commandlinetools \
+  gradle :app:assembleDebug
+sh tools/spike/phone.sh
+git checkout main
+```
 
-   ```sh
-   cd ~/Public/master-code/Claude/folio
-   adb devices                      # exactly one line ending in "device"
-   git checkout spike/a-b-d
-   JAVA_HOME=$(/usr/libexec/java_home -v 21) ANDROID_HOME=/opt/homebrew/share/android-commandlinetools \
-     gradle :app:assembleDebug
-   sh tools/spike/phone.sh
-   git checkout main
-   ```
-
-   The script temporarily installs the spike build over Folio (same signing key, so recent files stay),
-   runs D and B, pulls the results into `tools/spike/phone-results/`, and reinstalls the normal build.
-
-4. Tell me when it's done. The script records the phone's manufacturer, model, Android version, API
-   level, build and screen in `tools/spike/phone-results/device.txt`, so you don't need to write them
-   down. I'll fill in the results here and change B and D from "emulator only".
+The script installs the spike build over Folio, runs D and B, pulls results and the device details into
+`tools/spike/phone-results/`, and reinstalls the normal build. On API 28 to 34 the `RenderParams` column
+is skipped (that API doesn't exist there).
