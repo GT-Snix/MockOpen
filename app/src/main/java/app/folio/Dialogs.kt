@@ -1,0 +1,164 @@
+package app.folio
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val SIZES = listOf(10f, 12f, 14f, 18f, 24f, 32f)
+
+@Composable
+fun TextDialog(
+    initial: TextNote?,
+    defaultColor: Int,
+    defaultSize: Float,
+    onDismiss: () -> Unit,
+    onDone: (String, Float, Int) -> Unit,
+) {
+    var text by remember { mutableStateOf(initial?.text ?: "") }
+    var size by remember { mutableFloatStateOf(initial?.size ?: defaultSize) }
+    var color by remember { mutableIntStateOf(initial?.color ?: defaultColor) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "Add text" else "Edit text") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).focusRequester(focus),
+                    placeholder = { Text("Type here") },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SIZES.forEach { s ->
+                        val on = s == size
+                        Box(
+                            Modifier.clip(MaterialTheme.shapes.small)
+                                .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                                .clickable { size = s }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        ) { Text(s.toInt().toString(), fontSize = 14.sp) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (INK_COLORS + 0xFFFFFFFF.toInt()).forEach { c -> ColorDot(c, c == color) { color = c } }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onDone(text.trimEnd(), size, color) }) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Draw a signature once; it is stored on the phone and reused. */
+@Composable
+fun SignatureDialog(onDismiss: () -> Unit, onDone: (EditorVM.Signature) -> Unit) {
+    val strokes = remember { mutableStateListOf<List<Offset>>() }
+    val current = remember { mutableStateListOf<Offset>() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Your signature") },
+        text = {
+            Column {
+                BoxWithConstraints(
+                    Modifier.fillMaxWidth().height(190.dp).clip(MaterialTheme.shapes.medium).background(Color.White),
+                ) {
+                    Canvas(
+                        Modifier.matchParentSize().pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                down.consume()
+                                current.clear(); current.add(down.position)
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val c = ev.changes[0]
+                                    if (!c.pressed) break
+                                    if (c.positionChange() != Offset.Zero) { current.add(c.position); c.consume() }
+                                }
+                                strokes.add(current.toList())
+                                current.clear()
+                            }
+                        },
+                    ) {
+                        // Baseline guide
+                        drawLine(Color(0xFFD0D0D0), Offset(24f, size.height * 0.72f), Offset(size.width - 24f, size.height * 0.72f), 2f)
+                        val path = Path()
+                        (strokes + listOf(current.toList())).forEach { s ->
+                            if (s.isEmpty()) return@forEach
+                            path.moveTo(s[0].x, s[0].y)
+                            if (s.size == 1) path.lineTo(s[0].x + 0.5f, s[0].y)
+                            s.drop(1).forEach { path.lineTo(it.x, it.y) }
+                        }
+                        drawPath(path, Color(0xFF1B1B1B), style = Stroke(5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Sign with your finger. It's saved only on this phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = strokes.isNotEmpty(), onClick = {
+                val all = strokes.flatten()
+                val l = all.minOf { it.x }; val t = all.minOf { it.y }
+                val w = (all.maxOf { it.x } - l).coerceAtLeast(1f)
+                val h = (all.maxOf { it.y } - t).coerceAtLeast(1f)
+                onDone(EditorVM.Signature(strokes.map { s -> s.map { Pt((it.x - l) / w, (it.y - t) / h) } }, h / w))
+            }) { Text("Use") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { strokes.clear() }) { Text("Clear") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}

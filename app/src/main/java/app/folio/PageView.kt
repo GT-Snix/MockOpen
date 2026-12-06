@@ -1,0 +1,314 @@
+package app.folio
+
+import android.graphics.Bitmap
+import android.graphics.Paint
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+enum class Tool { Hand, Select, Pen, Highlight, Text, Box, Whiteout, Sign, Eraser }
+
+data class ToolStyle(val color: Int, val width: Float)
+
+/**
+ * One page: the rendered bitmap, the user's annotations on top, and the touch handling for the
+ * active tool. [displayWidthPx] is the on-screen width of the page box (after Folio rotation).
+ */
+@Composable
+fun PageView(
+    page: PageRef,
+    source: PdfSource?,
+    displayWidthPx: Float,
+    modifier: Modifier = Modifier,
+    tool: Tool = Tool.Hand,
+    style: ToolStyle = ToolStyle(0xFF000000.toInt(), 1.5f),
+    selectedId: Long? = null,
+    hits: List<NRect> = emptyList(),
+    activeHit: List<NRect>? = null,
+    onAdd: (Annot) -> Unit = {},
+    onReplace: (Annot) -> Unit = {},
+    onRemove: (Set<Long>) -> Unit = {},
+    onSelect: (Long?) -> Unit = {},
+    onTap: (Pt, Annot?) -> Unit = { _, _ -> },
+) {
+    val rot = page.rot
+    val odd = rot % 180 != 0
+    val dw = displayWidthPx
+    val dh = if (odd) dw * page.w / page.h else dw * page.h / page.w
+    val cw = if (odd) dh else dw
+    val ch = if (odd) dw else dh
+    val scale = cw / page.w
+
+    // Render in coarse width steps so small zoom changes reuse the same bitmap.
+    val bucket = (ceil(cw / 384f).toInt() * 384).coerceIn(384, 2688)
+    val bmp by produceState<Bitmap?>(null, source, page.index, bucket) {
+        if (source != null) source.render(page.index, bucket)?.let { value = it }
+    }
+
+    val draft = remember { mutableStateListOf<Pt>() }
+    var draftRect by remember { mutableStateOf<NRect?>(null) }
+    var movingId by remember { mutableStateOf<Long?>(null) }
+    var moveDelta by remember { mutableStateOf<Pt?>(null) }
+    val erased = remember { mutableStateListOf<Long>() }
+
+    val cur by rememberUpdatedState(page)
+    val curStyle by rememberUpdatedState(style)
+    val add by rememberUpdatedState(onAdd)
+    val replace by rememberUpdatedState(onReplace)
+    val remove by rememberUpdatedState(onRemove)
+    val select by rememberUpdatedState(onSelect)
+    val tap by rememberUpdatedState(onTap)
+
+    fun norm(o: Offset): Pt {
+        val x = o.x - dw / 2
+        val y = o.y - dh / 2
+        val (rx, ry) = when (rot) {
+            90 -> y to -x
+            180 -> -x to -y
+            270 -> -y to x
+            else -> x to y
+        }
+        return Pt((rx + cw / 2) / cw, (ry + ch / 2) / ch)
+    }
+
+    fun hit(p: Pt): Annot? {
+        val padX = 6f / cur.w
+        return cur.annots.lastOrNull {
+            if (it is Ink) it.near(p, cur.w, cur.h, 8f) else it.bounds(cur.w, cur.h).contains(p, padX)
+        }
+    }
+
+    // Follows one finger until it lifts. Returns false if a second finger joined (a pinch).
+    suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.track(
+        onMove: (PointerInputChange) -> Unit,
+    ): Boolean {
+        while (true) {
+            val ev = awaitPointerEvent()
+            if (ev.changes.size > 1) return false
+            val c = ev.changes[0]
+            if (!c.pressed) return true
+            if (c.positionChange() != Offset.Zero) { onMove(c); c.consume() }
+        }
+    }
+
+    val gestures = when (tool) {
+        Tool.Hand -> Modifier
+        Tool.Pen, Tool.Highlight -> Modifier.pointerInput(tool, dw, rot) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                draft.clear(); draft.add(norm(down.position))
+                var last = down.position
+                val ok = track { c ->
+                    if (hypot(c.position.x - last.x, c.position.y - last.y) > 1.5f) {
+                        last = c.position; draft.add(norm(c.position))
+                    }
+                }
+                if (ok && draft.isNotEmpty()) {
+                    add(Ink(Ids.next(), listOf(draft.toList()), curStyle.color, curStyle.width, tool == Tool.Highlight))
+                }
+                draft.clear()
+            }
+        }
+        Tool.Box, Tool.Whiteout -> Modifier.pointerInput(tool, dw, rot) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                val a = norm(down.position)
+                val ok = track { c -> draftRect = NRect.of(a, norm(c.position)) }
+                val r = draftRect
+                draftRect = null
+                if (ok && r != null && (r.r - r.l) * cur.w > 3 && (r.b - r.t) * cur.h > 3) {
+                    val white = tool == Tool.Whiteout
+                    add(Box(Ids.next(), r, if (white) 0xFFFFFFFF.toInt() else curStyle.color, curStyle.width, white))
+                }
+            }
+        }
+        Tool.Select -> Modifier.pointerInput(tool, dw, rot) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val p0 = norm(down.position)
+                val target = hit(p0)
+                if (target == null) {
+                    select(null)
+                    return@awaitEachGesture // not consumed, so the page still scrolls
+                }
+                down.consume()
+                select(target.id)
+                movingId = target.id
+                val ok = track { c ->
+                    val p = norm(c.position)
+                    moveDelta = Pt(p.x - p0.x, p.y - p0.y)
+                }
+                val d = moveDelta
+                moveDelta = null
+                movingId = null
+                if (ok && d != null) replace(target.offset(d.x, d.y))
+            }
+        }
+        Tool.Eraser -> Modifier.pointerInput(tool, dw, rot) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                erased.clear()
+                fun eraseAt(o: Offset) {
+                    val p = norm(o)
+                    cur.annots.forEach { a ->
+                        val touching = if (a is Ink) a.near(p, cur.w, cur.h, 10f)
+                        else a.bounds(cur.w, cur.h).contains(p)
+                        if (touching && a.id !in erased) erased.add(a.id)
+                    }
+                }
+                eraseAt(down.position)
+                val ok = track { c -> eraseAt(c.position) }
+                if (ok && erased.isNotEmpty()) remove(erased.toSet())
+                erased.clear()
+            }
+        }
+        Tool.Text, Tool.Sign -> Modifier.pointerInput(tool, dw, rot) {
+            detectTapGestures { o ->
+                val p = norm(o)
+                tap(p, if (tool == Tool.Text) hit(p)?.takeIf { it is TextNote } else null)
+            }
+        }
+    }
+
+    val density = LocalDensity.current
+    val sizeMod = with(density) { Modifier.size(dw.toDp(), dh.toDp()) }
+    val accent = MaterialTheme.colorScheme.tertiary
+
+    Canvas(modifier.then(sizeMod).border(0.5.dp, Palette.Divider).then(gestures)) {
+        withTransform({
+            translate(dw / 2, dh / 2)
+            rotate(rot.toFloat(), Offset.Zero)
+            translate(-cw / 2, -ch / 2)
+        }) {
+            drawRect(Color.White, size = Size(cw, ch))
+            bmp?.let {
+                drawImage(
+                    it.asImageBitmap(),
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(it.width, it.height),
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(cw.roundToInt(), ch.roundToInt()),
+                    filterQuality = FilterQuality.Medium,
+                )
+            }
+            for (r in hits) drawNRect(r, cw, ch, Color(0x66FFC400), BlendMode.Multiply)
+            activeHit?.forEach { drawNRect(it, cw, ch, Color(0x99FF7A00), BlendMode.Multiply) }
+
+            for (a in page.annots) {
+                if (a.id in erased) continue
+                val d = moveDelta
+                drawAnnot(if (a.id == movingId && d != null) a.offset(d.x, d.y) else a, cw, ch, scale)
+            }
+            if (draft.isNotEmpty()) {
+                drawAnnot(Ink(0, listOf(draft.toList()), style.color, style.width, tool == Tool.Highlight), cw, ch, scale)
+            }
+            draftRect?.let {
+                val white = tool == Tool.Whiteout
+                drawAnnot(Box(0, it, if (white) 0xFFFFFFFF.toInt() else style.color, style.width, white), cw, ch, scale)
+                if (white) drawNRectOutline(it, cw, ch, Color(0xFF9E9E9E), 1.dp.toPx())
+            }
+            val sel = page.annots.firstOrNull { it.id == selectedId }
+            if (sel != null) {
+                val d = moveDelta
+                val b = (if (sel.id == movingId && d != null) sel.offset(d.x, d.y) else sel).bounds(page.w, page.h)
+                val pad = 4.dp.toPx()
+                drawRect(
+                    accent,
+                    topLeft = Offset(b.l * cw - pad, b.t * ch - pad),
+                    size = Size((b.r - b.l) * cw + 2 * pad, (b.b - b.t) * ch + 2 * pad),
+                    style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))),
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawNRect(r: NRect, cw: Float, ch: Float, color: Color, blend: BlendMode) =
+    drawRect(color, Offset(r.l * cw, r.t * ch), Size((r.r - r.l) * cw, (r.b - r.t) * ch), blendMode = blend)
+
+private fun DrawScope.drawNRectOutline(r: NRect, cw: Float, ch: Float, color: Color, w: Float) =
+    drawRect(color, Offset(r.l * cw, r.t * ch), Size((r.r - r.l) * cw, (r.b - r.t) * ch), style = Stroke(w))
+
+private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = TextMeasure.typeface }
+
+fun DrawScope.drawAnnot(a: Annot, cw: Float, ch: Float, scale: Float) {
+    when (a) {
+        is Ink -> {
+            val path = Path()
+            for (s in a.strokes) {
+                if (s.isEmpty()) continue
+                path.moveTo(s[0].x * cw, s[0].y * ch)
+                if (s.size == 1) path.lineTo(s[0].x * cw + 0.1f, s[0].y * ch)
+                else for (i in 1 until s.size) path.lineTo(s[i].x * cw, s[i].y * ch)
+            }
+            drawPath(
+                path,
+                Color(a.color).copy(alpha = if (a.highlighter) 0.4f else 1f),
+                style = Stroke(a.width * scale, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                blendMode = if (a.highlighter) BlendMode.Multiply else BlendMode.SrcOver,
+            )
+        }
+        is Box -> {
+            val tl = Offset(a.rect.l * cw, a.rect.t * ch)
+            val sz = Size((a.rect.r - a.rect.l) * cw, (a.rect.b - a.rect.t) * ch)
+            if (a.filled) drawRect(Color(a.color), tl, sz)
+            else drawRect(Color(a.color), tl, sz, style = Stroke(a.width * scale))
+        }
+        is TextNote -> {
+            val px = a.size * scale
+            synchronized(textPaint) {
+                textPaint.textSize = px
+                textPaint.color = a.color
+                val nc = drawContext.canvas.nativeCanvas
+                val x = a.at.x * cw
+                val y = a.at.y * ch
+                nc.save()
+                nc.rotate(-a.rot.toFloat(), x, y)
+                a.lines.forEachIndexed { i, line ->
+                    nc.drawText(line, x, y + px * (TextMeasure.BASELINE + TextMeasure.LINE * i), textPaint)
+                }
+                nc.restore()
+            }
+        }
+    }
+}

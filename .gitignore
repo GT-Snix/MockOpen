@@ -1,0 +1,11 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+.kotlin/
+.DS_Store
+.idea/
+node_modules/
+package.json
+package-lock.json
