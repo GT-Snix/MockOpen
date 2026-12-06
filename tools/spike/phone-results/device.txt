@@ -1,0 +1,5 @@
+manufacturer: Xiaomi
+model: 25057PC09I
+android: 16 (API 36)
+build: POCO/spring_p_in/spring:16/BP2A.250605.031.A3/OS3.0.305.0.WOUINXM:user/release-keys
+screen: Physical size: 1080x2340, density Override density: 401

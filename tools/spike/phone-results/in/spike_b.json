@@ -1,0 +1,362 @@
+[
+ {
+  "page": 1,
+  "subtype": "Square",
+  "ap": true,
+  "flags": "none"
+ },
+ {
+  "page": 2,
+  "subtype": "Square",
+  "ap": true,
+  "flags": "Print"
+ },
+ {
+  "page": 3,
+  "subtype": "Square",
+  "ap": true,
+  "flags": "Hidden"
+ },
+ {
+  "page": 4,
+  "subtype": "Square",
+  "ap": true,
+  "flags": "NoView"
+ },
+ {
+  "page": 5,
+  "subtype": "Square",
+  "ap": true,
+  "flags": "Print+Hidden"
+ },
+ {
+  "page": 6,
+  "subtype": "Square",
+  "ap": true,
+  "flags": "Print+NoView"
+ },
+ {
+  "page": 7,
+  "subtype": "Square",
+  "ap": false,
+  "flags": "none"
+ },
+ {
+  "page": 8,
+  "subtype": "Square",
+  "ap": false,
+  "flags": "Print"
+ },
+ {
+  "page": 9,
+  "subtype": "Square",
+  "ap": false,
+  "flags": "Hidden"
+ },
+ {
+  "page": 10,
+  "subtype": "Square",
+  "ap": false,
+  "flags": "NoView"
+ },
+ {
+  "page": 11,
+  "subtype": "Square",
+  "ap": false,
+  "flags": "Print+Hidden"
+ },
+ {
+  "page": 12,
+  "subtype": "Square",
+  "ap": false,
+  "flags": "Print+NoView"
+ },
+ {
+  "page": 13,
+  "subtype": "Ink",
+  "ap": true,
+  "flags": "none"
+ },
+ {
+  "page": 14,
+  "subtype": "Ink",
+  "ap": true,
+  "flags": "Print"
+ },
+ {
+  "page": 15,
+  "subtype": "Ink",
+  "ap": true,
+  "flags": "Hidden"
+ },
+ {
+  "page": 16,
+  "subtype": "Ink",
+  "ap": true,
+  "flags": "NoView"
+ },
+ {
+  "page": 17,
+  "subtype": "Ink",
+  "ap": true,
+  "flags": "Print+Hidden"
+ },
+ {
+  "page": 18,
+  "subtype": "Ink",
+  "ap": true,
+  "flags": "Print+NoView"
+ },
+ {
+  "page": 19,
+  "subtype": "Ink",
+  "ap": false,
+  "flags": "none"
+ },
+ {
+  "page": 20,
+  "subtype": "Ink",
+  "ap": false,
+  "flags": "Print"
+ },
+ {
+  "page": 21,
+  "subtype": "Ink",
+  "ap": false,
+  "flags": "Hidden"
+ },
+ {
+  "page": 22,
+  "subtype": "Ink",
+  "ap": false,
+  "flags": "NoView"
+ },
+ {
+  "page": 23,
+  "subtype": "Ink",
+  "ap": false,
+  "flags": "Print+Hidden"
+ },
+ {
+  "page": 24,
+  "subtype": "Ink",
+  "ap": false,
+  "flags": "Print+NoView"
+ },
+ {
+  "page": 25,
+  "subtype": "FreeText",
+  "ap": true,
+  "flags": "none"
+ },
+ {
+  "page": 26,
+  "subtype": "FreeText",
+  "ap": true,
+  "flags": "Print"
+ },
+ {
+  "page": 27,
+  "subtype": "FreeText",
+  "ap": true,
+  "flags": "Hidden"
+ },
+ {
+  "page": 28,
+  "subtype": "FreeText",
+  "ap": true,
+  "flags": "NoView"
+ },
+ {
+  "page": 29,
+  "subtype": "FreeText",
+  "ap": true,
+  "flags": "Print+Hidden"
+ },
+ {
+  "page": 30,
+  "subtype": "FreeText",
+  "ap": true,
+  "flags": "Print+NoView"
+ },
+ {
+  "page": 31,
+  "subtype": "FreeText",
+  "ap": false,
+  "flags": "none"
+ },
+ {
+  "page": 32,
+  "subtype": "FreeText",
+  "ap": false,
+  "flags": "Print"
+ },
+ {
+  "page": 33,
+  "subtype": "FreeText",
+  "ap": false,
+  "flags": "Hidden"
+ },
+ {
+  "page": 34,
+  "subtype": "FreeText",
+  "ap": false,
+  "flags": "NoView"
+ },
+ {
+  "page": 35,
+  "subtype": "FreeText",
+  "ap": false,
+  "flags": "Print+Hidden"
+ },
+ {
+  "page": 36,
+  "subtype": "FreeText",
+  "ap": false,
+  "flags": "Print+NoView"
+ },
+ {
+  "page": 37,
+  "subtype": "Highlight",
+  "ap": true,
+  "flags": "none"
+ },
+ {
+  "page": 38,
+  "subtype": "Highlight",
+  "ap": true,
+  "flags": "Print"
+ },
+ {
+  "page": 39,
+  "subtype": "Highlight",
+  "ap": true,
+  "flags": "Hidden"
+ },
+ {
+  "page": 40,
+  "subtype": "Highlight",
+  "ap": true,
+  "flags": "NoView"
+ },
+ {
+  "page": 41,
+  "subtype": "Highlight",
+  "ap": true,
+  "flags": "Print+Hidden"
+ },
+ {
+  "page": 42,
+  "subtype": "Highlight",
+  "ap": true,
+  "flags": "Print+NoView"
+ },
+ {
+  "page": 43,
+  "subtype": "Highlight",
+  "ap": false,
+  "flags": "none"
+ },
+ {
+  "page": 44,
+  "subtype": "Highlight",
+  "ap": false,
+  "flags": "Print"
+ },
+ {
+  "page": 45,
+  "subtype": "Highlight",
+  "ap": false,
+  "flags": "Hidden"
+ },
+ {
+  "page": 46,
+  "subtype": "Highlight",
+  "ap": false,
+  "flags": "NoView"
+ },
+ {
+  "page": 47,
+  "subtype": "Highlight",
+  "ap": false,
+  "flags": "Print+Hidden"
+ },
+ {
+  "page": 48,
+  "subtype": "Highlight",
+  "ap": false,
+  "flags": "Print+NoView"
+ },
+ {
+  "page": 49,
+  "subtype": "Stamp",
+  "ap": true,
+  "flags": "none"
+ },
+ {
+  "page": 50,
+  "subtype": "Stamp",
+  "ap": true,
+  "flags": "Print"
+ },
+ {
+  "page": 51,
+  "subtype": "Stamp",
+  "ap": true,
+  "flags": "Hidden"
+ },
+ {
+  "page": 52,
+  "subtype": "Stamp",
+  "ap": true,
+  "flags": "NoView"
+ },
+ {
+  "page": 53,
+  "subtype": "Stamp",
+  "ap": true,
+  "flags": "Print+Hidden"
+ },
+ {
+  "page": 54,
+  "subtype": "Stamp",
+  "ap": true,
+  "flags": "Print+NoView"
+ },
+ {
+  "page": 55,
+  "subtype": "Stamp",
+  "ap": false,
+  "flags": "none"
+ },
+ {
+  "page": 56,
+  "subtype": "Stamp",
+  "ap": false,
+  "flags": "Print"
+ },
+ {
+  "page": 57,
+  "subtype": "Stamp",
+  "ap": false,
+  "flags": "Hidden"
+ },
+ {
+  "page": 58,
+  "subtype": "Stamp",
+  "ap": false,
+  "flags": "NoView"
+ },
+ {
+  "page": 59,
+  "subtype": "Stamp",
+  "ap": false,
+  "flags": "Print+Hidden"
+ },
+ {
+  "page": 60,
+  "subtype": "Stamp",
+  "ap": false,
+  "flags": "Print+NoView"
+ }
+]
