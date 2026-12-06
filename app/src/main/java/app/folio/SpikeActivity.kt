@@ -1,7 +1,7 @@
 package app.folio
 
-// THROWAWAY: spike harness for docs/SPIKE.md, branch spike/a-b-d only. Never merged.
-// adb shell am start -n app.folio/.SpikeActivity --es spike A|B|D
+// THROWAWAY: spike harness for docs/SPIKE.md, branches spike/a-b-d and spike/c-e-f only. Never merged.
+// adb shell am start -n app.folio/.SpikeActivity --es spike A|B|C|D|E|F
 // Inputs in files/spike/in, results in files/spike/out (pull with run-as).
 
 import android.app.Activity
@@ -49,7 +49,8 @@ class SpikeActivity : Activity() {
         val which = intent.getStringExtra("spike") ?: "D"
         Thread {
             val r = runCatching {
-                when (which) { "A" -> spikeA(); "B" -> spikeB(); "D" -> spikeD() }
+                val more = SpikeCEF(this, inDir, outDir, ::out)
+                when (which) { "A" -> spikeA(); "B" -> spikeB(); "D" -> spikeD(); "C" -> more.spikeC(); "E" -> more.spikeE(); "F" -> more.spikeF() }
             }
             r.exceptionOrNull()?.let { out("ERROR ${it.stackTraceToString()}") }
             File(outDir, "spike_$which.txt").writeText(log.toString())

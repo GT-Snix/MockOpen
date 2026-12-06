@@ -43,4 +43,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // spike E only (branch spike/c-e-f): TIFF decoder candidates
+    implementation("mil.nga:tiff:3.0.0")
+    implementation("io.github.lucf15:tiffrenderer:4.0.0")
 }
