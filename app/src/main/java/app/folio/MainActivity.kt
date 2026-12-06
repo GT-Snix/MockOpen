@@ -54,10 +54,10 @@ class MainActivity : ComponentActivity() {
     private fun handle(i: Intent?) {
         i ?: return
         when (i.action) {
-            Intent.ACTION_VIEW -> i.data?.let { vm.requestOpen(it, EditorVM.From.OtherApp) }
+            Intent.ACTION_VIEW -> i.data?.let { vm.requestOpen(it, OpenFrom.OtherApp) }
             Intent.ACTION_SEND -> {
                 val uri = IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java) ?: return
-                if (i.type?.startsWith("image/") == true) vm.openImages(listOf(uri)) else vm.requestOpen(uri, EditorVM.From.OtherApp)
+                if (i.type?.startsWith("image/") == true) vm.openImages(listOf(uri)) else vm.requestOpen(uri, OpenFrom.OtherApp)
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 val uris = IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri::class.java)

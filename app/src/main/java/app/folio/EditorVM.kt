@@ -178,8 +178,6 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     // system may clear) so they reopen from Recent; Save writes to the copy.
 
     private val copyDir = File(app.filesDir, "recents").apply { mkdirs() }
-    private val maxCopies = 20
-    private val maxCopyBytes = 500L shl 20
 
     private fun isCopy(uri: Uri) = uri.scheme == "file" && File(uri.path ?: "").parentFile == copyDir
 
@@ -226,18 +224,12 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val open = docUri?.takeIf { isCopy(it) }?.path
         val used = recents.mapNotNull { r -> Uri.parse(r.uri).takeIf { isCopy(it) }?.path }.toSet()
         copyDir.listFiles()?.filter { it.path !in used && it.path != open }?.forEach { it.delete() }
-        val copies = recents.filter { isCopy(Uri.parse(it.uri)) }.sortedBy { it.time }.toMutableList()
-        var bytes = copies.sumOf { File(Uri.parse(it.uri).path!!).length() }
-        val drop = HashSet<String>()
-        for (r in copies) {
-            if (copies.size - drop.size <= maxCopies && bytes <= maxCopyBytes) break
-            val path = Uri.parse(r.uri).path!!
-            if (path == open) continue
-            bytes -= File(path).length()
-            File(path).delete()
-            drop += r.uri
+        val copies = recents.mapNotNull { r ->
+            Uri.parse(r.uri).takeIf { isCopy(it) }?.path?.let { RecentCopies.Copy(it, r.time, File(it).length()) }
         }
-        if (drop.isNotEmpty()) saveRecents(recents.filter { it.uri !in drop })
+        val drop = RecentCopies.toEvict(copies, open)
+        drop.forEach { File(it).delete() }
+        if (drop.isNotEmpty()) saveRecents(recents.filter { Uri.parse(it.uri).path !in drop })
     }
 
     private suspend fun makeSource(name: String, write: (File) -> Unit): PdfSource = withContext(Dispatchers.IO) {
@@ -263,14 +255,11 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         resetHistory()
     }
 
-    /** Where a file to open came from: the system picker, another app (VIEW or SEND), or Folio's Recent list. */
-    enum class From { Picker, OtherApp, Recent }
+    data class OpenRequest(val uri: Uri, val from: OpenFrom, val recent: Recent? = null)
 
-    data class OpenRequest(val uri: Uri, val from: From, val recent: Recent? = null)
+    fun requestOpen(uri: Uri, from: OpenFrom) = requestOpen(OpenRequest(uri, from))
 
-    fun requestOpen(uri: Uri, from: From) = requestOpen(OpenRequest(uri, from))
-
-    fun openRecent(r: Recent) = requestOpen(OpenRequest(Uri.parse(r.uri), From.Recent, r))
+    fun openRecent(r: Recent) = requestOpen(OpenRequest(Uri.parse(r.uri), OpenFrom.Recent, r))
 
     private fun requestOpen(req: OpenRequest) {
         if (isOpen && dirty) pendingOpen = req else open(req)
@@ -283,11 +272,11 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val target: Uri
         var origin: String? = null
         when {
-            req.from == From.Recent -> {
+            req.from == OpenFrom.Recent -> {
                 title = req.recent?.name ?: displayName(uri)
                 target = uri
             }
-            req.from == From.Picker && keepPermission(uri) -> {
+            !RecentCopies.needsCopy(req.from) { keepPermission(uri) } -> {
                 title = displayName(uri)
                 target = uri
             }
@@ -301,7 +290,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val src = try {
             importUri(target, title)
         } catch (e: NoAccess) {
-            if (req.from == From.Recent && req.recent != null) { lostRecent = req.recent; return@work }
+            if (req.from == OpenFrom.Recent && req.recent != null) { lostRecent = req.recent; return@work }
             throw e
         }
         startDoc(src, title, target, unsaved = false)
@@ -313,7 +302,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     fun replaceLost(old: Recent, uri: Uri) {
         lostRecent = null
         forget(old)
-        open(OpenRequest(uri, From.Picker))
+        open(OpenRequest(uri, OpenFrom.Picker))
     }
 
     fun openImages(uris: List<Uri>) = work("Making PDF") {

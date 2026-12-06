@@ -77,7 +77,7 @@ private val TileShape = RoundedCornerShape(12.dp)
 @Composable
 fun Home(vm: EditorVM) {
     val openPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { vm.requestOpen(it, EditorVM.From.Picker) }
+        uri?.let { vm.requestOpen(it, OpenFrom.Picker) }
     }
     val pickAgain = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val lost = vm.lostRecent
