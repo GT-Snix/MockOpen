@@ -54,8 +54,6 @@ object PdfOps {
 
     private fun load(f: File): PDDocument = PDDocument.load(f, MemoryUsageSetting.setupMixed(64L shl 20))
 
-    private fun norm(deg: Int) = ((deg % 360) + 360) % 360
-
     /** Writes [pages] (from any number of sources) into one new PDF, burning in the annotations. */
     fun export(sources: Map<Int, PdfSource>, pages: List<PageRef>, out: File) {
         val docs = HashMap<Int, PDDocument>()
@@ -66,8 +64,8 @@ object PdfOps {
                 val src = docs.getOrPut(p.sourceId) { load(sources.getValue(p.sourceId).file) }
                 val sp = src.getPage(p.index)
                 val np = outDoc.importPage(sp)
-                val orig = norm(sp.rotation)
-                np.rotation = norm(orig + p.rot)
+                val orig = PageFrame.normalize(sp.rotation)
+                np.rotation = PageFrame.normalize(orig + p.rot)
                 if (p.annots.isNotEmpty()) {
                     if (font == null && p.annots.any { it is TextNote }) font = loadFont(outDoc)
                     drawAnnots(outDoc, np, sp.cropBox, orig, p.annots, font)
@@ -117,18 +115,14 @@ object PdfOps {
         doc: PDDocument, page: PDPage, box: PDRectangle, rot: Int,
         annots: List<Annot>, font: PDFont?,
     ) {
-        val x0 = box.lowerLeftX; val y0 = box.lowerLeftY
-        val w = box.width; val h = box.height
-        val dispW = if (rot % 180 == 0) w else h
-        val dispH = if (rot % 180 == 0) h else w
+        val frame = PageFrame.forUserBox(box.width.toDouble(), box.height.toDouble(), rot)
+        val origin = XY(box.lowerLeftX.toDouble(), box.lowerLeftY.toDouble())
+        val dispW = frame.width.toFloat()
+        val dispH = frame.height.toFloat()
 
-        // Normalised display coordinates (top-left origin) -> PDF user space.
-        fun map(u: Float, v: Float): FloatArray = when (rot) {
-            90 -> floatArrayOf(x0 + v * w, y0 + u * h)
-            180 -> floatArrayOf(x0 + (1 - u) * w, y0 + v * h)
-            270 -> floatArrayOf(x0 + (1 - v) * w, y0 + (1 - u) * h)
-            else -> floatArrayOf(x0 + u * w, y0 + (1 - v) * h)
-        }
+        // Mark space -> PDF user space.
+        fun map(u: Float, v: Float): FloatArray =
+            frame.markToUser(u.toDouble(), v.toDouble(), origin).let { floatArrayOf(it.x.toFloat(), it.y.toFloat()) }
 
         PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
             for (a in annots) {
@@ -182,7 +176,7 @@ object PdfOps {
                             val p = map(a.at.x + ox / dispW, a.at.y + oy / dispH)
                             cs.beginText()
                             cs.setFont(font, a.size)
-                            cs.setTextMatrix(Matrix.getRotateInstance(Math.toRadians((rot + a.rot).toDouble()), p[0], p[1]))
+                            cs.setTextMatrix(Matrix.getRotateInstance(Math.toRadians(frame.userTextAngle(a.rot).toDouble()), p[0], p[1]))
                             cs.showText(safeText(font, line))
                             cs.endText()
                         }
@@ -198,10 +192,8 @@ object PdfOps {
         (0 until doc.numberOfPages).map { i ->
             val page = doc.getPage(i)
             val cb = page.cropBox
-            val rot = norm(page.rotation)
-            val pw = if (rot % 180 == 0) cb.width else cb.height
-            val ph = if (rot % 180 == 0) cb.height else cb.width
-            val st = Collector(pw, ph)
+            val frame = PageFrame.forUserBox(cb.width.toDouble(), cb.height.toDouble(), page.rotation)
+            val st = Collector(frame.width.toFloat(), frame.height.toFloat())
             st.sortByPosition = true
             st.startPage = i + 1
             st.endPage = i + 1
