@@ -41,3 +41,13 @@ B and D) ran on Android 16 (API 36) only: the emulator and one Xiaomi phone.
 - **Found:** spikes B and D, 7 Dec 2026.
 - **To close it:** run `tools/spike/phone.sh` (branch `spike/a-b-d`) on a device or emulator for at least
   API 28 and one of API 29 to 34, and add the results to `docs/SPIKE.md`.
+
+## Notes for later (not bugs yet)
+
+- **Password PDFs on Android 9 to 14 (v0.4):** PdfRenderer only takes a password from Android 15
+  (spike F). On older versions Folio has to decrypt the file with pdfbox into a private temporary copy to
+  show it. That copy must be deleted when the document closes and again on app start (in case Folio was
+  killed), and must never be in a backed-up or shared folder.
+- **Form fields and non-Latin text (v0.4):** fields that use the standard PDF fonts accept only Latin-1
+  text; "Zoë Ωmega" fails (spike F). Filling them with other scripts needs an embedded font added to the
+  form first.

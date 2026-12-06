@@ -5,18 +5,29 @@ tag `pre-refactor`. Real bugs found along the way get their own commits and test
 
 ## Order
 
-1. Spikes B and D on a real phone (waiting on results)
-2. Spikes C, E, F
+1. Spikes B and D on a real phone (done)
+2. Spikes C, E, F (done)
 3. Step (a): remove duplicates no later step rewrites, and the global bitmap cache (timed against the
    baseline)
-4. Step (b): the page-coordinates module, `PageFrame`
-5. Step (c): a Document module pulled out of the editor view model
+4. Step (b): the page-coordinates module, `PageFrame`. Right after it lands, a separate bug-fix commit
+   for misplaced search highlights on rotated pages (`docs/KNOWN_ISSUES.md`), using `PageFrame` for the
+   maths, tested for all four built-in rotations against the box from Android's own search on the same
+   page. Not before `PageFrame` exists.
+5. Step (c): a Document module pulled out of the editor view model. It must account for the Recent fix
+   (79c98bf) in `EditorVM.kt`, `Home.kt` and `MainActivity.kt`: private copies, where a file was opened
+   from, eviction, and "Pick file again".
 6. Step (d): the container seam (PDF and image adapters) together with the annotation module. Marks
    are still burned into the page exactly as today.
 7. Later: text layer, splitting the page view
 
 Not in this refactor: saving marks as real PDF annotations. That is v0.3, with a Quick Look baseline and
 its own list of expected differences (see `docs/KNOWN_ISSUES.md`).
+
+## Commits after the tag that are not refactor steps
+
+- `79c98bf`: bug fix, files opened from other apps now reopen from Recent (private copies in
+  `files/recents`). Made after the `pre-refactor` tag; the baseline check still passed on it (all five
+  files PASS, open-to-first-page median 410 ms against 394 ms).
 
 ## PageFrame (step b), as agreed
 
