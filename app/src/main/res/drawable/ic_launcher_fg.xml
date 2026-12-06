@@ -1,10 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Folio lambda. Drawn in the source artwork's 1256px space, scaled into the
+     66dp safe zone of a 108dp adaptive icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#F5F5F5"
-        android:pathData="M38,30 L62,30 L72,40 L72,78 L38,78 Z" />
-    <path android:fillColor="#D5F669"
-        android:pathData="M62,30 L62,40 L72,40 Z" />
-    <path android:fillColor="#7646D8"
-        android:pathData="M44,48 h22 v2.6 h-22 z M44,55 h22 v2.6 h-22 z M44,62 h14 v2.6 h-14 z" />
+    <group
+        android:scaleX="0.0784" android:scaleY="0.0784"
+        android:translateX="5.39" android:translateY="5.2">
+        <!-- folded leg, lime part -->
+        <path android:fillColor="#D5F669"
+            android:pathData="M580,515 L660,672 L570,805 Q500,830 345,828 Z" />
+        <!-- folded leg, violet underside -->
+        <path android:fillColor="#9B78F0"
+            android:pathData="M345,828 Q500,830 570,805 L468,962 L250,962 Z" />
+        <!-- long stroke with the flag at the top -->
+        <path android:fillColor="#D5F669"
+            android:pathData="M380,283 L627,283 L990,962 L806,962 L535,423 L458,423 Z" />
+    </group>
 </vector>

@@ -346,7 +346,8 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     // ---------- persistence ----------
 
-    data class Recent(val uri: String, val name: String)
+    /** [time] is when the file was last opened in Folio (ms), 0 if unknown. */
+    data class Recent(val uri: String, val name: String, val time: Long = 0)
 
     private fun keepPermission(uri: Uri) {
         val cr = ctx.contentResolver
@@ -357,20 +358,27 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     private fun loadRecents(): List<Recent> = runCatching {
         val a = JSONArray(prefs.getString("recents", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it).let { o -> Recent(o.getString("u"), o.getString("n")) } }
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> Recent(o.getString("u"), o.getString("n"), o.optLong("t", 0)) } }
     }.getOrDefault(emptyList())
 
     private fun saveRecents(list: List<Recent>) {
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("u", it.uri).put("n", it.name)) }
+        list.forEach { a.put(JSONObject().put("u", it.uri).put("n", it.name).put("t", it.time)) }
         prefs.edit().putString("recents", a.toString()).apply()
         recents = list
     }
 
     private fun remember(uri: Uri, name: String) =
-        saveRecents((listOf(Recent(uri.toString(), name)) + recents.filter { it.uri != uri.toString() }).take(20))
+        saveRecents((listOf(Recent(uri.toString(), name, System.currentTimeMillis())) + recents.filter { it.uri != uri.toString() }).take(20))
 
     fun forget(r: Recent) = saveRecents(recents.filter { it.uri != r.uri })
+
+    /** File size in bytes, or null if the provider won't say or access was lost. Call off the main thread. */
+    fun sizeOf(r: Recent): Long? = runCatching {
+        ctx.contentResolver.query(Uri.parse(r.uri), arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+        }
+    }.getOrNull()
 
     /** Signature strokes normalised to their own box; aspect = height / width. */
     data class Signature(val strokes: List<List<Pt>>, val aspect: Float)
