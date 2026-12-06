@@ -1,5 +1,6 @@
 package app.folio
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,7 +31,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -47,6 +47,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val SIZES = listOf(10f, 12f, 14f, 18f, 24f, 32f)
+
+/** Shows [EditorVM.message] as a snackbar once, then clears it. Pass the result to a SnackbarHost. */
+@Composable
+fun rememberMessages(vm: EditorVM): SnackbarHostState {
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
+    return snack
+}
 
 @Composable
 fun TextDialog(

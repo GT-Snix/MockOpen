@@ -77,5 +77,3 @@ fun FolioTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = Scheme, typography = Typography(), content = content)
 }
 
-@Composable
-fun deskColor(): Color = Palette.Background

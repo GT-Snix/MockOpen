@@ -152,3 +152,6 @@ data class PageRef(
 )
 
 data class Hit(val pageKey: Long, val rects: List<NRect>)
+
+/** "1 page", "2 pages": [word] plus an s unless [n] is 1. */
+fun plural(n: Int, word: String) = "$n $word${if (n == 1) "" else "s"}"

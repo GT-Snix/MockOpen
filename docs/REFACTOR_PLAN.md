@@ -29,6 +29,18 @@ its own list of expected differences (see `docs/KNOWN_ISSUES.md`).
   `files/recents`). Made after the `pre-refactor` tag; the baseline check still passed on it (all five
   files PASS, open-to-first-page median 410 ms against 394 ms).
 
+## Step results
+
+| Step | Commit | Baseline | Open to first page (median of 5) | PSS after open / at page 200 |
+|---|---|---|---|---|
+| tag `pre-refactor` | b665a92 | reference | 394 ms | 96,667 / 143,035 KB |
+| Recent fix (not a step) | 79c98bf | 5 of 5 PASS | 410 ms | 97,266 / 129,316 KB |
+| (a) declutter, bitmap cache no longer global | see git log | 5 of 5 PASS | 434 ms | 97,163 / 143,973 KB |
+
+Timing resolution is about 100 ms (one screen grab), so differences below that are noise. Step (a) also
+checked double-tap zoom against the tag's build (same screen, 0.009% of pixels differ); pinch zoom shares
+the same code but can't be driven with `adb input` (one finger only).
+
 ## PageFrame (step b), as agreed
 
 - `PageFrame.kt`, plain Kotlin, no `android.*` or `org.apache.*` imports. A test fails if it gains one.

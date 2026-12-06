@@ -46,12 +46,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,8 +67,7 @@ import androidx.compose.ui.unit.dp
 fun Organizer(vm: EditorVM) {
     var sel by remember { mutableStateOf(setOf<Long>()) }
     var addMenu by remember { mutableStateOf(false) }
-    val snack = remember { SnackbarHostState() }
-    LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
+    val snack = rememberMessages(vm)
 
     // Drop selections for pages that no longer exist (after delete / undo).
     val live = vm.pages.map { it.key }.toSet()
@@ -146,7 +143,7 @@ fun Organizer(vm: EditorVM) {
             }
         },
     ) { padding ->
-        BoxWithConstraints(Modifier.padding(padding).fillMaxSize().background(deskColor())) {
+        BoxWithConstraints(Modifier.padding(padding).fillMaxSize().background(Palette.Background)) {
             val density = LocalDensity.current
             val cols = (maxWidth / 120.dp).toInt().coerceAtLeast(2)
             val cellPx = with(density) { ((maxWidth - 16.dp * (cols + 1)) / cols).toPx() * 0.86f }

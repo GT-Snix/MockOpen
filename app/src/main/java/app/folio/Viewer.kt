@@ -87,7 +87,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -109,6 +108,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -156,8 +156,8 @@ private data class TextEdit(val pageKey: Long, val at: Pt, val existing: TextNot
 fun Viewer(vm: EditorVM) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val snack = remember { SnackbarHostState() }
-    LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
+
+    val snack = rememberMessages(vm)
 
     var tool by remember { mutableStateOf(Tool.Hand) }
     val styles = remember {
@@ -172,6 +172,18 @@ fun Viewer(vm: EditorVM) {
     var zoom by remember { mutableFloatStateOf(1f) }
     val listState = rememberLazyListState()
     val hScroll = rememberScrollState()
+
+    /** Sets the zoom to [nz] keeping the content under [anchor] (a point in the page area) still. */
+    fun zoomAround(nz: Float, anchor: Offset) {
+        val ratio = nz / zoom
+        zoom = nz
+        scope.launch {
+            withFrameNanos { }
+            hScroll.scrollTo(((hScroll.value + anchor.x) * ratio - anchor.x).toInt())
+            listState.scrollBy((listState.firstVisibleItemScrollOffset + anchor.y) * (ratio - 1))
+        }
+    }
+
     var selected by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var textEdit by remember { mutableStateOf<TextEdit?>(null) }
     var signPad by remember { mutableStateOf(false) }
@@ -239,7 +251,7 @@ fun Viewer(vm: EditorVM) {
                         Column {
                             Text(vm.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp)
                             Text(
-                                (if (vm.dirty) "Edited · " else "") + "${vm.pages.size} page${if (vm.pages.size == 1) "" else "s"}",
+                                (if (vm.dirty) "Edited · " else "") + plural(vm.pages.size, "page"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -325,7 +337,7 @@ fun Viewer(vm: EditorVM) {
         },
     ) { padding ->
         BoxWithConstraints(
-            Modifier.padding(padding).fillMaxSize().background(deskColor())
+            Modifier.padding(padding).fillMaxSize().background(Palette.Background)
                 .pointerInput(Unit) {
                     // Pinch to zoom. Runs before the list so two fingers never scroll or draw.
                     awaitEachGesture {
@@ -335,15 +347,7 @@ fun Viewer(vm: EditorVM) {
                             if (ev.changes.count { it.pressed } >= 2) {
                                 val z = ev.calculateZoom()
                                 if (z != 1f) {
-                                    val c = ev.calculateCentroid()
-                                    val nz = (zoom * z).coerceIn(1f, 5f)
-                                    val ratio = nz / zoom
-                                    zoom = nz
-                                    scope.launch {
-                                        withFrameNanos { }
-                                        hScroll.scrollTo(((hScroll.value + c.x) * ratio - c.x).toInt())
-                                        listState.scrollBy((listState.firstVisibleItemScrollOffset + c.y) * (ratio - 1))
-                                    }
+                                    zoomAround((zoom * z).coerceIn(1f, 5f), ev.calculateCentroid())
                                 }
                                 ev.changes.forEach { it.consume() }
                             }
@@ -351,16 +355,7 @@ fun Viewer(vm: EditorVM) {
                     }
                 }
                 .pointerInput(tool) {
-                    if (tool == Tool.Hand) detectTapGestures(onDoubleTap = { o ->
-                        val nz = if (zoom > 1.2f) 1f else 2.5f
-                        val ratio = nz / zoom
-                        zoom = nz
-                        scope.launch {
-                            withFrameNanos { }
-                            hScroll.scrollTo(((hScroll.value + o.x) * ratio - o.x).toInt())
-                            listState.scrollBy((listState.firstVisibleItemScrollOffset + o.y) * (ratio - 1))
-                        }
-                    })
+                    if (tool == Tool.Hand) detectTapGestures(onDoubleTap = { o -> zoomAround(if (zoom > 1.2f) 1f else 2.5f, o) })
                 },
         ) {
             val density = LocalDensity.current

@@ -30,6 +30,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("folio", Context.MODE_PRIVATE)
 
     val sources = ConcurrentHashMap<Int, PdfSource>()
+    private val bitmaps = BitmapCache()
     private val nextSrc = AtomicInteger(1)
     private val srcDir = File(app.cacheDir, "src").apply { deleteRecursively(); mkdirs() }
 
@@ -145,7 +146,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     private fun newSource(f: File, name: String): PdfSource {
         val id = f.nameWithoutExtension.toInt()
         val s = try {
-            PdfSource(id, f, name)
+            PdfSource(id, f, name, bitmaps)
         } catch (e: SecurityException) {
             throw IOException("This PDF is password protected. Folio can't open those yet.")
         } catch (e: Exception) {
@@ -241,7 +242,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     private fun closeAllExcept(keep: Int) {
         sources.keys.filter { it != keep }.forEach { id -> sources.remove(id)?.close() }
         textCache.keys.filter { it != keep }.forEach { textCache.remove(it) }
-        BitmapCache.clear()
+        bitmaps.clear()
     }
 
     private fun startDoc(src: PdfSource, title: String, uri: Uri?, unsaved: Boolean) {
@@ -331,7 +332,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     private fun insertAt(at: Int, refs: List<PageRef>, what: String) {
         val i = at.coerceIn(0, pages.size)
         edit(pages.subList(0, i) + refs + pages.subList(i, pages.size))
-        say("Added ${refs.size} $what${if (refs.size == 1) "" else "s"}")
+        say("Added ${plural(refs.size, what)}")
     }
 
     fun insertPdf(uri: Uri, at: Int) = work("Inserting") {
@@ -399,7 +400,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val f = File(ctx.cacheDir, "out/extract.pdf")
         exportTo(f, pages.filter { it.key in keys })
         copyTo(f, uri)
-        say("Exported ${keys.size} page${if (keys.size == 1) "" else "s"}")
+        say("Exported ${plural(keys.size, "page")}")
     }
 
     fun share(onReady: (Intent) -> Unit) = work("Preparing") {

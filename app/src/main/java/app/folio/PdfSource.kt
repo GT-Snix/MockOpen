@@ -16,8 +16,8 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** A PDF file copied into the app cache, rendered with the platform's PdfRenderer (pdfium). */
-class PdfSource(val id: Int, val file: File, val name: String) : Closeable {
+/** A PDF file copied into the app cache, rendered with the platform's PdfRenderer (pdfium). Rendered pages go in [cache]. */
+class PdfSource(val id: Int, val file: File, val name: String, private val cache: BitmapCache) : Closeable {
     private val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     private val renderer: PdfRenderer = try {
         PdfRenderer(pfd)
@@ -37,7 +37,7 @@ class PdfSource(val id: Int, val file: File, val name: String) : Closeable {
 
     suspend fun render(index: Int, widthPx: Int): Bitmap? {
         val key = "$id:$index:$widthPx"
-        BitmapCache.get(key)?.let { return it }
+        cache.get(key)?.let { return it }
         return lock.withLock {
             if (closed) return null
             withContext(Dispatchers.IO) {
@@ -49,7 +49,7 @@ class PdfSource(val id: Int, val file: File, val name: String) : Closeable {
                         p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         bmp
                     }
-                }.getOrNull()?.also { BitmapCache.put(key, it) }
+                }.getOrNull()?.also { cache.put(key, it) }
             }
         }
     }
@@ -65,8 +65,9 @@ class PdfSource(val id: Int, val file: File, val name: String) : Closeable {
     }
 }
 
-object BitmapCache {
-    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 5).toInt()) {
+/** Rendered pages shared by the open document's sources, keyed "source:page:width"; at most [maxBytes]. */
+class BitmapCache(maxBytes: Int = (Runtime.getRuntime().maxMemory() / 5).toInt()) {
+    private val cache = object : LruCache<String, Bitmap>(maxBytes) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
