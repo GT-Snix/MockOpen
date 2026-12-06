@@ -45,6 +45,8 @@ import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -75,7 +77,11 @@ private val TileShape = RoundedCornerShape(12.dp)
 @Composable
 fun Home(vm: EditorVM) {
     val openPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { vm.open(it) }
+        uri?.let { vm.requestOpen(it, EditorVM.From.Picker) }
+    }
+    val pickAgain = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val lost = vm.lostRecent
+        if (uri != null && lost != null) vm.replaceLost(lost, uri) else vm.lostRecent = null
     }
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         if (uris.isNotEmpty()) vm.openImages(uris)
@@ -137,12 +143,21 @@ fun Home(vm: EditorVM) {
                 RecentRow(
                     recent = r,
                     size = { vm.sizeOf(r) },
-                    onOpen = { vm.requestOpen(Uri.parse(r.uri)) },
+                    onOpen = { vm.openRecent(r) },
                     onRemove = { vm.forget(r) },
                 )
             }
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+        vm.lostRecent?.let { lost ->
+            AlertDialog(
+                onDismissRequest = { vm.lostRecent = null },
+                title = { Text("Can't open ${lost.name}") },
+                text = { Text("Folio no longer has permission to read this file. Pick it again to reopen it; it will replace this entry in Recent.") },
+                confirmButton = { TextButton(onClick = { pickAgain.launch(arrayOf("application/pdf")) }) { Text("Pick file again") } },
+                dismissButton = { TextButton(onClick = { vm.lostRecent = null }) { Text("Cancel") } },
+            )
+        }
     }
 }
 

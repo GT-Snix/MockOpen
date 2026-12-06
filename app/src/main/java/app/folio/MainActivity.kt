@@ -54,10 +54,10 @@ class MainActivity : ComponentActivity() {
     private fun handle(i: Intent?) {
         i ?: return
         when (i.action) {
-            Intent.ACTION_VIEW -> i.data?.let { vm.requestOpen(it) }
+            Intent.ACTION_VIEW -> i.data?.let { vm.requestOpen(it, EditorVM.From.OtherApp) }
             Intent.ACTION_SEND -> {
                 val uri = IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java) ?: return
-                if (i.type?.startsWith("image/") == true) vm.openImages(listOf(uri)) else vm.requestOpen(uri)
+                if (i.type?.startsWith("image/") == true) vm.openImages(listOf(uri)) else vm.requestOpen(uri, EditorVM.From.OtherApp)
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 val uris = IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri::class.java)
@@ -77,12 +77,12 @@ fun App(vm: EditorVM) {
             else -> Viewer(vm)
         }
 
-        vm.pendingOpen?.let { uri ->
+        vm.pendingOpen?.let { req ->
             AlertDialog(
                 onDismissRequest = { vm.pendingOpen = null },
                 title = { Text("Discard changes?") },
                 text = { Text("${vm.name} has unsaved changes. Opening another file will lose them.") },
-                confirmButton = { TextButton(onClick = { vm.open(uri) }) { Text("Discard and open") } },
+                confirmButton = { TextButton(onClick = { vm.open(req) }) { Text("Discard and open") } },
                 dismissButton = { TextButton(onClick = { vm.pendingOpen = null }) { Text("Keep editing") } },
             )
         }
