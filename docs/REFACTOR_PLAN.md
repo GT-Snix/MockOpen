@@ -25,6 +25,10 @@ its own list of expected differences (see `docs/KNOWN_ISSUES.md`).
 
 ## Commits after the tag that are not refactor steps
 
+- Folio files (feature, 8 Dec 2026): copies of files from other apps live in Documents/Folio, are
+  listed on Home with their location, are reused when the same file is opened again and are never
+  deleted automatically (the 20 files / 500 MB eviction is gone). Baseline 5 of 5 PASS. Step (c) must
+  account for `FolioFiles.kt` and the "copies" section of `EditorVM.kt` as well as the Recent fix.
 - `df50b7a`: bug fix, search highlights on pages with a built-in rotation (after step (b), using
   `PageFrame`). Baseline 5 of 5 PASS; tested against Android's `searchText` (`SearchBoxTest`).
 - `79c98bf`: bug fix, files opened from other apps now reopen from Recent (private copies in

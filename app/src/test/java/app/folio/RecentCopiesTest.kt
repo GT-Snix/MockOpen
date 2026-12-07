@@ -1,8 +1,8 @@
 package app.folio
 
-import app.folio.RecentCopies.Copy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,37 +40,55 @@ class RecentCopiesTest {
         assertEquals(0, p.calls)
     }
 
-    // ---------------------------------------------------------------- eviction
+    // ---------------------------------------------------------------- one copy per file
 
-    private fun copies(n: Int, bytes: Long = 1_000) = (1..n).map { Copy("/c/$it.pdf", time = it.toLong(), bytes = bytes) }
+    private val wa = "content://com.whatsapp.provider.media/item/42"
+    private val entries = listOf(
+        "content://media/external_primary/file/7" to "content://other/1",
+        "content://media/external_primary/file/9" to wa,
+        "content://com.android.providers.downloads.documents/document/3" to null,
+    )
 
-    @Test fun underBothLimitsNothingIsEvicted() {
-        assertEquals(emptySet<String>(), RecentCopies.toEvict(copies(20), openPath = null))
+    @Test fun openingTheSameFileAgainReusesItsCopy() {
+        assertEquals("content://media/external_primary/file/9", RecentCopies.existingCopy(wa, entries) { true })
     }
 
-    @Test fun overTheCountTheOldestGo() {
-        assertEquals(setOf("/c/1.pdf", "/c/2.pdf"), RecentCopies.toEvict(copies(22), openPath = null))
+    @Test fun aCopyThatWasDeletedIsNotReused() {
+        assertNull(RecentCopies.existingCopy(wa, entries) { it != "content://media/external_primary/file/9" })
     }
 
-    @Test fun overTheSizeTheOldestGoUntilUnderIt() {
-        val mb = 1L shl 20
-        // 13 files of 42 MB = 546 MB; dropping the oldest leaves 504 MB, the next 462 MB
-        assertEquals(setOf("/c/1.pdf", "/c/2.pdf"), RecentCopies.toEvict(copies(13, 42 * mb), openPath = null))
+    @Test fun aNewFileGetsNoExistingCopy() {
+        assertNull(RecentCopies.existingCopy("content://com.whatsapp.provider.media/item/43", entries) { true })
     }
 
-    @Test fun theOpenFileIsNeverEvictedEvenWhenOldest() {
-        val out = RecentCopies.toEvict(copies(22), openPath = "/c/1.pdf")
-        assertFalse("/c/1.pdf" in out)
-        assertEquals(setOf("/c/2.pdf", "/c/3.pdf"), out)
+    // ---------------------------------------------------------------- names
+
+    @Test fun copyKeepsTheDocumentsName() {
+        assertEquals("Payslip November.pdf", FolioNames.copyName("Payslip November.pdf"))
+        assertEquals("Payslip.pdf", FolioNames.copyName("Payslip.PDF"))
+        assertEquals("Payslip.pdf", FolioNames.copyName("Payslip"))
     }
 
-    @Test fun theOpenFileIsKeptEvenIfThatLeavesTheSizeLimitExceeded() {
-        val big = listOf(Copy("/c/open.pdf", time = 1, bytes = 600L shl 20), Copy("/c/other.pdf", time = 2, bytes = 1_000))
-        assertEquals(setOf("/c/other.pdf"), RecentCopies.toEvict(big, openPath = "/c/open.pdf"))
+    @Test fun pathCharactersAreReplaced() {
+        assertEquals("a_b_c.pdf", FolioNames.copyName("a/b\\c.pdf"))
+        assertEquals("what_.pdf", FolioNames.copyName("what?.pdf"))
     }
 
-    @Test fun orderFollowsLastOpenedTimeNotListOrder() {
-        val list = listOf(Copy("/c/new.pdf", 30, 1), Copy("/c/old.pdf", 10, 1), Copy("/c/mid.pdf", 20, 1))
-        assertEquals(setOf("/c/old.pdf"), RecentCopies.toEvict(list, openPath = null, maxCount = 2))
+    @Test fun emptyOrDotNamesGetADefault() {
+        assertEquals("Document.pdf", FolioNames.copyName(""))
+        assertEquals("Document.pdf", FolioNames.copyName(".pdf"))
+        assertEquals("Document.pdf", FolioNames.copyName("  ..  "))
+    }
+
+    @Test fun longNamesAreCut() {
+        val n = FolioNames.copyName("x".repeat(300) + ".pdf")
+        assertEquals(120, n.length)
+        assertTrue(n.endsWith(".pdf"))
+    }
+
+    @Test fun takenNamesGetANumber() {
+        assertEquals("A.pdf", FolioNames.unique("A.pdf", emptySet()))
+        assertEquals("A (1).pdf", FolioNames.unique("A.pdf", setOf("A.pdf")))
+        assertEquals("A (3).pdf", FolioNames.unique("A.pdf", setOf("A.pdf", "A (1).pdf", "A (2).pdf")))
     }
 }

@@ -46,7 +46,12 @@ class MainActivity : ComponentActivity() {
         setContent { FolioTheme { App(vm) } }
     }
 
-    override fun onNewIntent(intent: Intent) {
+    override fun onResume() {
+        super.onResume()
+        vm.refreshFiles() // files may have been deleted or renamed in the Files app meanwhile
+    }
+
+        override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
     }

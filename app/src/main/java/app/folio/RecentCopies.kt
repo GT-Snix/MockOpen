@@ -1,15 +1,12 @@
 package app.folio
 
-// Decisions behind Folio's private copies of opened files (see EditorVM's "private copies" section).
+// Decisions behind Folio's copies of opened files (FolioFiles, and EditorVM's "copies" section).
 // Plain Kotlin with no Android types, so they are unit-tested on the JVM.
 
-/** Where a file to open came from: the system picker, another app (VIEW or SEND), or Folio's Recent list. */
+/** Where a file to open came from: the system picker, another app (VIEW or SEND), or Folio's own lists. */
 enum class OpenFrom { Picker, OtherApp, Recent }
 
 object RecentCopies {
-    const val MAX_COPIES = 20
-    const val MAX_BYTES = 500L shl 20
-
     /**
      * Whether a file must be copied before opening. Files from other apps always are (their grant ends
      * with Folio's process); picker files only if [keepPermission] fails; Recent entries never are.
@@ -21,25 +18,35 @@ object RecentCopies {
         OpenFrom.OtherApp -> true
     }
 
-    /** One private copy: its path, when its Recent entry was last opened (ms) and its size. */
-    data class Copy(val path: String, val time: Long, val bytes: Long)
-
     /**
-     * The copies to delete so that at most [maxCount] remain and they total at most [maxBytes], oldest
-     * first. The copy at [openPath] (the open document) is never chosen, even if that leaves the limits
-     * exceeded.
+     * The copy Folio already made of [origin], if any: [entries] are Recent's (uri, origin) pairs, newest
+     * first, and [exists] says whether a copy is still there. Opening the same file from WhatsApp twice
+     * then opens one copy instead of making "Name (1).pdf".
      */
-    fun toEvict(copies: List<Copy>, openPath: String?, maxCount: Int = MAX_COPIES, maxBytes: Long = MAX_BYTES): Set<String> {
-        var count = copies.size
-        var bytes = copies.sumOf { it.bytes }
-        val drop = LinkedHashSet<String>()
-        for (c in copies.sortedBy { it.time }) {
-            if (count <= maxCount && bytes <= maxBytes) break
-            if (c.path == openPath) continue
-            drop += c.path
-            count--
-            bytes -= c.bytes
-        }
-        return drop
+    fun existingCopy(origin: String, entries: List<Pair<String, String?>>, exists: (String) -> Boolean): String? =
+        entries.firstOrNull { it.second == origin && exists(it.first) }?.first
+}
+
+/** Names and places of Folio's copies. */
+object FolioNames {
+    const val RELATIVE_PATH = "Documents/Folio/"
+    const val SHARED_FOLDER = "Documents/Folio"
+    const val PRIVATE_FOLDER = "Inside Folio (not in the Files app)"
+    private const val MAX_NAME = 120
+
+    /** A file name for a copy of a document titled [title]: no path characters, ends in .pdf. */
+    fun copyName(title: String): String {
+        var base = title.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_").trim()
+        if (base.endsWith(".pdf", ignoreCase = true)) base = base.dropLast(4)
+        base = base.trim().trim('.').trim()
+        if (base.isEmpty()) base = "Document"
+        return base.take(MAX_NAME - 4) + ".pdf"
+    }
+
+    /** [name], or "Name (1).pdf", "Name (2).pdf"... whichever isn't in [taken]. */
+    fun unique(name: String, taken: Set<String>): String {
+        if (name !in taken) return name
+        val base = name.removeSuffix(".pdf")
+        return generateSequence(1) { it + 1 }.map { "$base ($it).pdf" }.first { it !in taken }
     }
 }

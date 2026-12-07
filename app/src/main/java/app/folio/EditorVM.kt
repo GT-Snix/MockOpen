@@ -45,6 +45,9 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     /** A Recent entry Folio can no longer read; the UI offers to pick the file again. */
     var lostRecent by mutableStateOf<Recent?>(null)
     var recents by mutableStateOf(loadRecents()); private set
+    /** Folio's own copies of files opened from other apps, for Home's "Folio files" list. */
+    val files = FolioFiles(app)
+    var folioFiles by mutableStateOf<List<FolioFiles.Entry>>(emptyList()); private set
     var signature by mutableStateOf(loadSignature()); private set
 
     private val undoStack = ArrayDeque<List<PageRef>>()
@@ -173,28 +176,53 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         newSource(f, title)
     }
 
-    // ---------- private copies of files Folio can't keep access to ----------
+    // ---------- Folio's copies of files it can't keep access to ----------
     // Files shared or opened from other apps come with a grant that ends with Folio's process, and some
-    // picker files can't be kept either. Those are copied into filesDir/recents (not cacheDir, which the
-    // system may clear) so they reopen from Recent; Save writes to the copy.
+    // picker files can't be kept either. Those are copied into Documents/Folio (FolioFiles) so they
+    // reopen from Recent and from Home's "Folio files"; Save writes to the copy. Folio never deletes a
+    // copy unless the user does.
 
-    private val copyDir = File(app.filesDir, "recents").apply { mkdirs() }
+    init {
+        viewModelScope.launch { movePrivateCopies(); refreshFiles() }
+    }
 
-    private fun isCopy(uri: Uri) = uri.scheme == "file" && File(uri.path ?: "").parentFile == copyDir
+    /** Reloads Home's "Folio files" list (the user may have deleted or renamed files in the Files app). */
+    fun refreshFiles() {
+        viewModelScope.launch { folioFiles = withContext(Dispatchers.IO) { files.list() } }
+    }
 
-    /** Copies [uri] into a new private file, showing progress. Throws a readable IOException on a full disk. */
-    private suspend fun copyIn(uri: Uri, title: String): File = withContext(Dispatchers.IO) {
+    /**
+     * Copies kept privately by earlier versions (filesDir/recents) move to Documents/Folio, keeping their
+     * Recent entry. Only on Android 10+, where copies are shared.
+     */
+    private suspend fun movePrivateCopies() {
+        if (!files.shared) return
+        val old = File(ctx.filesDir, "recents")
+        val moved = HashMap<String, String>()
+        withContext(Dispatchers.IO) {
+            for (r in recents) {
+                val u = Uri.parse(r.uri)
+                val f = File(u.path ?: continue)
+                if (u.scheme != "file" || f.parentFile != old || !f.isFile) continue
+                runCatching { files.create(r.name) { o -> f.inputStream().use { it.copyTo(o) } } }
+                    .onSuccess { moved[r.uri] = it.toString(); f.delete() }
+            }
+        }
+        if (moved.isNotEmpty()) saveRecents(recents.map { r -> moved[r.uri]?.let { r.copy(uri = it) } ?: r })
+    }
+
+    /** Copies [uri] into a new Folio file, showing progress. Throws a readable IOException on a full disk. */
+    private suspend fun copyIn(uri: Uri, title: String): Uri = withContext(Dispatchers.IO) {
         val total = runCatching {
             ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
                 if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
             }
         }.getOrNull()
         val full = IOException("There isn't enough free storage to open $title. Free up some space and try again.")
-        if (total != null && copyDir.usableSpace < total + (8L shl 20)) throw full
-        val f = File(copyDir, "${System.currentTimeMillis()}-${nextSrc.getAndIncrement()}.pdf")
+        if (total != null && files.freeSpace() < total + (8L shl 20)) throw full
         try {
-            openInput(uri).use { i ->
-                f.outputStream().use { o ->
+            files.create(title) { o ->
+                openInput(uri).use { i ->
                     val buf = ByteArray(256 shl 10)
                     var done = 0L
                     var shown = -1
@@ -212,25 +240,27 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
                 }
             }
         } catch (e: IOException) {
-            f.delete()
             if (e is NoAccess) throw e
             val noSpace = (e.message ?: "").contains("ENOSPC") || (e.message ?: "").contains("No space left", true)
-            throw if (noSpace || copyDir.usableSpace < (1L shl 20)) full else IOException("Couldn't read $title")
+            throw if (noSpace || files.freeSpace() < (1L shl 20)) full else IOException("Couldn't read $title")
         }
-        f
     }
 
-    /** Deletes copies no Recent entry uses, then the oldest until at most [maxCopies] files and [maxCopyBytes]. Never the open file. */
-    private fun evictCopies() {
-        val open = docUri?.takeIf { isCopy(it) }?.path
-        val used = recents.mapNotNull { r -> Uri.parse(r.uri).takeIf { isCopy(it) }?.path }.toSet()
-        copyDir.listFiles()?.filter { it.path !in used && it.path != open }?.forEach { it.delete() }
-        val copies = recents.mapNotNull { r ->
-            Uri.parse(r.uri).takeIf { isCopy(it) }?.path?.let { RecentCopies.Copy(it, r.time, File(it).length()) }
+    /** Opens one of Home's "Folio files". */
+    fun openFile(e: FolioFiles.Entry) =
+        openRecent(recents.firstOrNull { it.uri == e.uri.toString() } ?: Recent(e.uri.toString(), e.name))
+
+    /** Deletes one of Folio's files for good, and its Recent entry. Not the open document. */
+    fun deleteFile(e: FolioFiles.Entry) {
+        if (isOpen && docUri == e.uri) return say("Close ${e.name} before deleting it")
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { files.delete(e.uri) }
+            if (ok) {
+                saveRecents(recents.filter { it.uri != e.uri.toString() })
+                say("Deleted ${e.name}")
+            } else say("Couldn't delete ${e.name}")
+            refreshFiles()
         }
-        val drop = RecentCopies.toEvict(copies, open)
-        drop.forEach { File(it).delete() }
-        if (drop.isNotEmpty()) saveRecents(recents.filter { Uri.parse(it.uri).path !in drop })
     }
 
     private suspend fun makeSource(name: String, write: (File) -> Unit): PdfSource = withContext(Dispatchers.IO) {
@@ -282,9 +312,12 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
                 target = uri
             }
             else -> {
-                title = displayName(uri)
-                target = Uri.fromFile(copyIn(uri, title))
                 origin = uri.toString()
+                val had = withContext(Dispatchers.IO) {
+                    RecentCopies.existingCopy(origin, recents.map { it.uri to it.origin }) { files.exists(Uri.parse(it)) }
+                }
+                target = had?.let { Uri.parse(it) } ?: copyIn(uri, displayName(uri))
+                title = displayName(target)
                 busy = "Opening"
             }
         }
@@ -296,7 +329,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         }
         startDoc(src, title, target, unsaved = false)
         remember(target, title, origin)
-        evictCopies()
+        refreshFiles()
     }
 
     /** The user picked a file again for a Recent entry Folio lost access to: the new file replaces it. */
@@ -378,6 +411,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
                 copyTo(f, uri)
                 dirty = false
                 say("Saved")
+                refreshFiles()
             } catch (e: Exception) {
                 needSaveAs()
             }
@@ -393,7 +427,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         dirty = false
         keepPermission(uri)
         remember(uri, name)
-        evictCopies()
+        refreshFiles()
         say("Saved as $name")
     }
 
@@ -453,7 +487,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     // ---------- persistence ----------
 
     /** [time] is when the file was last opened in Folio (ms), 0 if unknown. */
-    /** [origin] is the URI a private copy was made from, so opening the same file again replaces its entry. */
+    /** [origin] is the URI a Folio copy was made from, so opening the same file again reuses the copy. */
     data class Recent(val uri: String, val name: String, val time: Long = 0, val origin: String? = null)
 
     /** Keeps access to [uri] across restarts. Returns false if not even read access could be kept. */
@@ -482,16 +516,17 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         saveRecents((listOf(Recent(uri.toString(), name, System.currentTimeMillis(), keepOrigin)) + others).take(20))
     }
 
-    /** Removes [r] from Recent, and deletes Folio's private copy if it has one (unless that file is open). */
+    /** Removes [r] from Recent. The file itself stays, including a Folio copy (delete those under "Folio files"). */
     fun forget(r: Recent) {
         saveRecents(recents.filter { it.uri != r.uri })
-        val u = Uri.parse(r.uri)
-        if (isCopy(u) && u != docUri) File(u.path!!).delete()
     }
+
+    /** Where a Recent entry's file is, if it is one of Folio's copies (e.g. "Documents/Folio"). Off the main thread. */
+    fun locationOf(r: Recent): String? = if (files.owns(Uri.parse(r.uri))) files.location else null
 
     /** File size in bytes, or null if the provider won't say or access was lost. Call off the main thread. */
     fun sizeOf(r: Recent): Long? = runCatching {
-        Uri.parse(r.uri).takeIf { isCopy(it) }?.let { return@runCatching File(it.path!!).length() }
+        Uri.parse(r.uri).takeIf { it.scheme == "file" }?.let { return@runCatching File(it.path!!).length() }
         ctx.contentResolver.query(Uri.parse(r.uri), arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
         }

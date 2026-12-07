@@ -37,6 +37,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -50,6 +52,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -84,6 +88,7 @@ fun Home(vm: EditorVM) {
         if (uris.isNotEmpty()) vm.openImages(uris)
     }
     val snack = rememberMessages(vm)
+    var deleting by remember { mutableStateOf<FolioFiles.Entry?>(null) }
 
     Box(Modifier.fillMaxSize().background(Palette.Background).windowInsetsPadding(WindowInsets.safeDrawing)) {
         LazyColumn(
@@ -136,13 +141,42 @@ fun Home(vm: EditorVM) {
             items(vm.recents, key = { it.uri }) { r ->
                 RecentRow(
                     recent = r,
-                    size = { vm.sizeOf(r) },
+                    details = { vm.sizeOf(r) to vm.locationOf(r) },
                     onOpen = { vm.openRecent(r) },
                     onRemove = { vm.forget(r) },
                 )
             }
+            item {
+                Spacer(Modifier.height(40.dp))
+                Text(
+                    "FOLIO FILES",
+                    style = Type.Overline,
+                    color = Palette.Subtle,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (vm.files.shared) "PDFs you open from WhatsApp, Gmail and other apps are kept here, in ${vm.files.location} on your phone."
+                    else "PDFs you open from WhatsApp, Gmail and other apps are kept here, inside Folio.",
+                    style = Type.CardBody,
+                    color = Palette.Subtle,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            items(vm.folioFiles, key = { "f:" + it.uri }) { f ->
+                FileRow(f, onOpen = { vm.openFile(f) }, onDelete = { deleting = f })
+            }
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+        deleting?.let { f ->
+            AlertDialog(
+                onDismissRequest = { deleting = null },
+                title = { Text("Delete ${f.name}?") },
+                text = { Text("It will be removed from ${f.location} for good. The original in WhatsApp or the app you opened it from is not affected.") },
+                confirmButton = { TextButton(onClick = { vm.deleteFile(f); deleting = null }) { Text("Delete") } },
+                dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            )
+        }
         vm.lostRecent?.let { lost ->
             AlertDialog(
                 onDismissRequest = { vm.lostRecent = null },
@@ -236,19 +270,20 @@ private fun ActionCard(
 @Composable
 private fun RecentRow(
     recent: EditorVM.Recent,
-    size: () -> Long?,
+    details: () -> Pair<Long?, String?>,
     onOpen: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val bytes by produceState<Long?>(null, recent.uri) { value = withContext(Dispatchers.IO) { size() } }
+    val info by produceState<Pair<Long?, String?>>(null to null, recent.uri) { value = withContext(Dispatchers.IO) { details() } }
     val meta = listOfNotNull(
-        bytes?.let { Formatter.formatShortFileSize(ctx, it) },
+        info.first?.let { Formatter.formatShortFileSize(ctx, it) },
         recent.time.takeIf { it > 0 }?.let {
             "Opened " + DateUtils.formatDateTime(
                 ctx, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH,
             )
         },
+        info.second,
     ).joinToString("  ·  ").ifEmpty { "PDF" }
 
     Column {
@@ -290,6 +325,39 @@ private fun RecentRow(
                     tint = Palette.Subtle,
                     modifier = Modifier.size(20.dp),
                 )
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = Palette.Divider)
+    }
+}
+
+/** One of Folio's own files: name, size and where it is on the phone. */
+@Composable
+private fun FileRow(file: FolioFiles.Entry, onOpen: () -> Unit, onDelete: () -> Unit) {
+    val ctx = LocalContext.current
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClickLabel = "Open", onClick = onOpen)
+                .heightIn(min = 64.dp)
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Folder, contentDescription = "Folio file", tint = Palette.Violet, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(file.name, style = Type.RowTitle, color = Palette.Heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    Formatter.formatShortFileSize(ctx, file.bytes) + "  ·  " + file.location,
+                    style = Type.CardBody,
+                    color = Palette.Subtle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Delete, contentDescription = "Delete ${file.name}", tint = Palette.Subtle, modifier = Modifier.size(20.dp))
             }
         }
         HorizontalDivider(thickness = 1.dp, color = Palette.Divider)

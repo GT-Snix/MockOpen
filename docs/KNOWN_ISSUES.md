@@ -29,6 +29,20 @@ B and D) ran on Android 16 (API 36) only: the emulator and one Xiaomi phone.
 - **To close it:** run `tools/spike/phone.sh` (branch `spike/a-b-d`) on a device or emulator for at least
   API 28 and one of API 29 to 34, and add the results to `docs/SPIKE.md`.
 
+## Folio files: limits of the Documents/Folio folder
+
+PDFs opened from other apps (and picker files Folio can't keep access to) are copied to
+Documents/Folio and listed under "Folio files" on Home.
+
+- **After a reinstall** Folio no longer lists the files it put there before: Android only shows an app
+  the files it created itself, and Folio asks for no storage permission. The files are still on the
+  phone; open them with "Open a PDF".
+- **Android 9** needs a storage permission to write there, which Folio doesn't ask for, so on Android 9
+  the copies stay private inside Folio, as before. Not tested (no Android 9 device).
+- **Privacy:** these are ordinary files, so apps with storage access can read them (payslips and the
+  like). That was the choice made on 8 Dec 2026, for files that show up in the Files app and survive an
+  uninstall.
+
 ## Notes for later (not bugs yet)
 
 - **Password PDFs on Android 9 to 14 (v0.4):** PdfRenderer only takes a password from Android 15
