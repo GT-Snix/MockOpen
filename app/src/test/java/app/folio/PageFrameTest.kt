@@ -243,6 +243,63 @@ class PageFrameTest {
         }
     }
 
+    // ------------------------------------------------ text boxes (search highlights)
+
+    /** PdfOps.Collector's box as of the tag pre-refactor, which is right on unrotated pages only. */
+    private fun legacyTextBox(x: Double, yBase: Double, width: Double, hgt: Double, pw: Double, ph: Double): Pair<XY, XY> {
+        val y = ph - yBase // pdfbox's y, from the top
+        return XY(x / pw, (y - hgt) / ph) to XY((x + width) / pw, (y + hgt * 0.2) / ph)
+    }
+
+    @Test fun unrotatedTextBoxIsTheSameAsBefore() {
+        val f = PageFrame.forUserBox(512.0, 672.0, 0)
+        for ((x, y) in listOf(0.0 to 0.0, 178.0 to 198.0, 300.5 to 640.25)) for (w in listOf(0.0, 3.3, 97.3)) {
+            val (tl, br) = f.userTextBoxToMark(XY(x, y), XY(x + w, y), XY(0.0, 12.0), 8.4, 8.4 * 0.2)
+            val (otl, obr) = legacyTextBox(x, y, w, 8.4, 512.0, 672.0)
+            near(otl, tl, "top-left $x,$y,$w"); near(obr, br, "bottom-right $x,$y,$w")
+        }
+    }
+
+    @Test fun textBoxCoversTheTextOnEveryBuiltInRotation() {
+        // "quick brown fox" on spike D: user space baseline (178, 198) to (275.3, 198), 12 pt text, upright in
+        // the file. Whatever the built-in rotation, mapping the mark box back to user space gives the
+        // rectangle around the glyphs: x 178..275.3, y 198 - descent .. 198 + ascent.
+        val asc = 8.4; val desc = 8.4 * 0.2
+        for (b in listOf(0, 90, 180, 270, -90, 450)) {
+            val f = PageFrame.forUserBox(612.0, 792.0, b)
+            val (tl, br) = f.userTextBoxToMark(XY(178.0, 198.0), XY(275.3, 198.0), XY(0.0, 12.0), asc, desc)
+            assertTrue("b$b has area", br.x - tl.x > 0.01 && br.y - tl.y > 0.01)
+            val back = listOf(XY(tl.x, tl.y), XY(br.x, br.y)).map { f.markToUser(it.x, it.y) }
+            assertEquals("b$b x min", 178.0, back.minOf { it.x }, eps); assertEquals("b$b x max", 275.3, back.maxOf { it.x }, eps)
+            assertEquals("b$b y min", 198 - desc, back.minOf { it.y }, eps); assertEquals("b$b y max", 198 + asc, back.maxOf { it.y }, eps)
+        }
+    }
+
+    @Test fun textBoxOnQuarterTurnPageIsTallAndNarrowAsShown() {
+        // built-in 90: text that runs across the file runs down the screen
+        val f = PageFrame.forUserBox(612.0, 792.0, 90)
+        val (tl, br) = f.userTextBoxToMark(XY(178.0, 198.0), XY(275.3, 198.0), XY(0.0, 1.0), 8.4, 1.68)
+        val wPt = (br.x - tl.x) * f.width; val hPt = (br.y - tl.y) * f.height
+        assertEquals(10.08, wPt, eps)  // ascent + descent across
+        assertEquals(97.3, hPt, eps)   // the run of text down
+    }
+
+    @Test fun textRunningUpThePageGetsATallBox() {
+        // text turned 90 in the file itself (up points left) on an unrotated page
+        val f = PageFrame.forUserBox(612.0, 792.0, 0)
+        val (tl, br) = f.userTextBoxToMark(XY(100.0, 100.0), XY(100.0, 200.0), XY(-12.0, 0.0), 10.0, 2.0)
+        assertEquals(12.0, (br.x - tl.x) * f.width, eps)
+        assertEquals(100.0, (br.y - tl.y) * f.height, eps)
+        assertEquals(90.0 / 612, tl.x, eps) // ascent goes left of the baseline
+    }
+
+    @Test fun textBoxHonoursTheCropBoxOrigin() {
+        val f = PageFrame.forUserBox(512.0, 672.0, 180)
+        val a = f.userTextBoxToMark(XY(138.0, 138.0), XY(235.3, 138.0), XY(0.0, 1.0), 8.4, 1.68)
+        val b = f.userTextBoxToMark(XY(178.0, 198.0), XY(275.3, 198.0), XY(0.0, 1.0), 8.4, 1.68, origin = XY(40.0, 60.0))
+        near(a.first, b.first, "tl"); near(a.second, b.second, "br")
+    }
+
     // ------------------------------------------------ upright text
 
     /** TextNote.turn as of the tag pre-refactor. */

@@ -1,5 +1,7 @@
 package app.folio
 
+import kotlin.math.hypot
+
 // THE RULE: this file is the only place in Folio that does rotation maths.
 //
 // Three spaces (see GLOSSARY.md):
@@ -83,6 +85,22 @@ class PageFrame(val width: Double, val height: Double, builtIn: Int = 0, applied
             270 -> XY(1 - b, 1 - a)
             else -> XY(a, 1 - b)
         }
+    }
+
+    /**
+     * A run of glyphs, from PDF user space to the mark-space rectangle that holds it. The baseline runs
+     * from [start] to [end]; [up] points from the baseline towards the tops of the glyphs (any length).
+     * The box reaches [ascent] points above the baseline and [descent] below it. Works whatever way the
+     * text runs on the page. Returns the top-left and bottom-right corners as fractions.
+     */
+    fun userTextBoxToMark(start: XY, end: XY, up: XY, ascent: Double, descent: Double, origin: XY = XY(0.0, 0.0)): Pair<XY, XY> {
+        val len = hypot(up.x, up.y)
+        val ux = if (len > 0) up.x / len else 0.0
+        val uy = if (len > 0) up.y / len else 1.0
+        val corners = listOf(start, end).flatMap { p ->
+            listOf(XY(p.x + ux * ascent, p.y + uy * ascent), XY(p.x - ux * descent, p.y - uy * descent))
+        }.map { userToMark(it.x, it.y, origin) }
+        return XY(corners.minOf { it.x }, corners.minOf { it.y }) to XY(corners.maxOf { it.x }, corners.maxOf { it.y })
     }
 
     /** Angle (degrees, counter-clockwise as PDF text matrices use) for a text mark placed at applied rotation [noteRot]. */

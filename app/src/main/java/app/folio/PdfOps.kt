@@ -193,7 +193,7 @@ object PdfOps {
             val page = doc.getPage(i)
             val cb = page.cropBox
             val frame = PageFrame.forUserBox(cb.width.toDouble(), cb.height.toDouble(), page.rotation)
-            val st = Collector(frame.width.toFloat(), frame.height.toFloat())
+            val st = Collector(frame)
             st.sortByPosition = true
             st.startPage = i + 1
             st.endPage = i + 1
@@ -202,15 +202,22 @@ object PdfOps {
         }
     }
 
-    private class Collector(val pw: Float, val ph: Float) : PDFTextStripper() {
+    private class Collector(val frame: PageFrame) : PDFTextStripper() {
         val sb = StringBuilder()
         val boxes = ArrayList<NRect?>()
 
         override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
             for (tp in textPositions ?: return) {
                 val u = tp.unicode ?: continue
-                val hgt = max(tp.height, tp.fontSizeInPt * 0.7f)
-                val r = NRect(tp.x / pw, (tp.y - hgt) / ph, (tp.x + tp.width) / pw, (tp.y + hgt * 0.2f) / ph)
+                val hgt = max(tp.height, tp.fontSizeInPt * 0.7f).toDouble()
+                // pdfbox gives positions in user space measured from the CropBox corner; the text matrix's
+                // second column is the glyphs' "up", so this works however the text runs on the page
+                val m = tp.textMatrix
+                val (tl, br) = frame.userTextBoxToMark(
+                    XY(m.translateX.toDouble(), m.translateY.toDouble()), XY(tp.endX.toDouble(), tp.endY.toDouble()),
+                    XY(m.getValue(1, 0).toDouble(), m.getValue(1, 1).toDouble()), hgt, hgt * 0.2,
+                )
+                val r = NRect(tl.x.toFloat(), tl.y.toFloat(), br.x.toFloat(), br.y.toFloat())
                 for (ch in u) { sb.append(ch); boxes.add(r) }
             }
         }

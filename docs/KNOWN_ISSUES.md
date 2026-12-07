@@ -17,19 +17,6 @@ in Folio. The page opens as if they weren't there. (Form fields are the exceptio
 - **Saving:** annotations from other apps are not lost when Folio saves; pages are copied with their
   annotations. They are just not shown. (Not yet verified with a test.)
 
-## Search highlights are misplaced on rotated pages
-
-On a page whose file asks for a rotation (built-in rotation 90, 180 or 270), the highlight for a search
-match lands in the wrong place: on 90 and 270 it is a zero-width line about 10 pt off along the text, on
-180 it is the right size but about 8 pt off. Unrotated pages are fine, including cropped ones.
-
-- **Why:** `PdfOps.extractText` turns pdfbox's character positions into boxes as if the text always ran
-  left to right on screen; on a rotated page it doesn't.
-- **Found:** spike C, 7 Dec 2026 (emulator, Android 16); checked by drawing both Folio's and Android's
-  `searchText` boxes on Android's render of the page.
-- **Planned:** its own fix commit with tests, separate from the refactor's behaviour-preserving steps.
-  Copying text is unaffected (the characters are right; only the boxes are wrong).
-
 ## Risk: PdfRenderer is untested below Android 16
 
 Folio's minimum is Android 9 (API 28), but every PdfRenderer check so far (the refactor baseline, spikes

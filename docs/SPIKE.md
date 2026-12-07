@@ -226,8 +226,10 @@ tested** (no API 28 emulator; your decision).
   order the page is *shown* (on a 90° page the "Folio baseline" line comes first, on a 180° page the
   column numbers run 8 to 0); pdfbox reads in the order the file *stores* the text.
 - **Matches:** both find the same number of matches for every query on every page.
-- **Boxes, unrotated pages** (any box setup): within 1.2 pt on every edge. The small difference is
-  Folio's box height rule (font size times 0.7 above the baseline, 0.2 below).
+- **Boxes, unrotated pages** (any box setup): within 2.04 pt on every edge (corrected: an earlier
+  version of this note said 1.2 pt, which held for the top edge only; the bottom of "lazy dog" is 2.04 pt
+  short). The difference is Folio's box height rule (font size times 0.7 above the baseline, 0.2 below,
+  which cuts off "y" and "g") and Android rounding its boxes out to whole points.
 - **Boxes, rotated pages:** Android's box sits on the text; **Folio's does not**.
 
   | Built-in rotation | Folio's box versus the text |
@@ -244,7 +246,8 @@ tested** (no API 28 emulator; your decision).
 **What it means for Folio.**
 
 - **Existing bug, found by this spike:** search highlights on pages with a built-in rotation are drawn in
-  the wrong place (a thin line, or shifted). Recorded in `docs/KNOWN_ISSUES.md`. It gets its own fix
+  the wrong place (a thin line, or shifted). Fixed after step (b), tested by
+  `app/src/androidTest/.../SearchBoxTest.kt` against `searchText` on this spike's pages. It gets its own fix
   commit with tests, separate from the refactor; the fix belongs with the page-coordinates work, since
   it is rotation maths.
 - Android's text APIs can't replace pdfbox: they exist only on API 35+, give no per-character boxes,
