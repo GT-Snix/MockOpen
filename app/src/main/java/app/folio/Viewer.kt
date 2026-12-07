@@ -175,12 +175,13 @@ fun Viewer(vm: EditorVM) {
 
     /** Sets the zoom to [nz] keeping the content under [anchor] (a point in the page area) still. */
     fun zoomAround(nz: Float, anchor: Offset) {
-        val ratio = nz / zoom
+        val was = zoom
         zoom = nz
         scope.launch {
             withFrameNanos { }
-            hScroll.scrollTo(((hScroll.value + anchor.x) * ratio - anchor.x).toInt())
-            listState.scrollBy((listState.firstVisibleItemScrollOffset + anchor.y) * (ratio - 1))
+            val s = Zoom.keepUnder(was, nz, anchor.x, anchor.y, hScroll.value, listState.firstVisibleItemScrollOffset)
+            hScroll.scrollTo(s.x)
+            listState.scrollBy(s.yBy)
         }
     }
 
@@ -347,7 +348,7 @@ fun Viewer(vm: EditorVM) {
                             if (ev.changes.count { it.pressed } >= 2) {
                                 val z = ev.calculateZoom()
                                 if (z != 1f) {
-                                    zoomAround((zoom * z).coerceIn(1f, 5f), ev.calculateCentroid())
+                                    zoomAround(Zoom.pinch(zoom, z), ev.calculateCentroid())
                                 }
                                 ev.changes.forEach { it.consume() }
                             }
@@ -355,7 +356,7 @@ fun Viewer(vm: EditorVM) {
                     }
                 }
                 .pointerInput(tool) {
-                    if (tool == Tool.Hand) detectTapGestures(onDoubleTap = { o -> zoomAround(if (zoom > 1.2f) 1f else 2.5f, o) })
+                    if (tool == Tool.Hand) detectTapGestures(onDoubleTap = { o -> zoomAround(Zoom.doubleTap(zoom), o) })
                 },
         ) {
             val density = LocalDensity.current
