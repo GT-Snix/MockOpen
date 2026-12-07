@@ -531,3 +531,61 @@ while the photo was being taken.
    maximum quality (1.5 s from firing to the photo now).
 4. *Retake hint:* detect a blurred frame (013639) and ask for a retake instead of offering corners.
 5. *Corner-drag:* try it by hand on the phone; it isn't tested on a device yet.
+
+### G round 2 and 2b (8 Dec 2026): tuned on the 20 real photos, fresh set still to come
+
+The 20 real photos above are now the **tuning set**. The verdict waits for a fresh set of 20 taken after
+these changes (8 with the page running off the frame), measured once, without retuning. Real photos
+stay git-ignored. `tools/spike/scan_compare.py` compares a run with reference outlines that I
+judged correct by eye (IoU 0.9 or more, clipped to the photo); changed outlines get judged by eye again.
+
+**Changes** (`app/src/main/cpp/scan.cpp`):
+
+- *Pages running off the frame:* a side lying along the frame border counts as a page edge where the
+  paper (brighter than 55% of the frame's bright level) meets the border, and the four frame borders
+  join the Hough lines as candidate sides. A page needs two real edges inside the frame.
+- *Page-like test:* at least 12% of the frame, between 1:1 and 1:3.5 (receipts), mostly paper inside
+  (75%) and mostly unsaturated (colour from the camera's U and V planes).
+- *Laptop screens:* rejected by a bezel test, not by size: a thin dark band just outside three or more
+  sides with something clearly brighter beyond it. Screens with colourful content are also rejected
+  as saturated. **Not tested on a real screen yet:** none of the photos has one; the live test checks it.
+- *Closed outlines:* an outline closed by four real edges (support 0.85 or more) may be shadowed (paper
+  share down to 45%), isn't ranked down for it, and wins over a larger outline leaning on the frame
+  border if it is at least half its size: on a white desk, the desk next to the page passes for paper
+  along the border. With four real edges at support 0.7 or more, paper share may be 60% and there's no
+  rank-down for shadow (one shadow photo breaks the outline up).
+- *Speed:* candidates are scored largest first with an early stop; 14 Hough lines instead of 20.
+  Detection stays at 400 px on the long side: a camera frame is already 640×480, so "480 px wide" would
+  mean no downscale (13.3 ms per frame on the Mac against 6.3).
+- *Captured photo:* after detection, each side moves onto the strongest straight edge within 1.2% of
+  it in the photo at 1600 px (`scan::refine`), so the crop follows the paper edge.
+- *Auto-capture:* corners averaged over the last 5 frames, and motion measured between smoothed corners
+  (8 JVM tests, including hand shake of 2% per frame, a steady pan, a big jump); the counter stops at 10/10.
+
+**Numbers** (Mac, same code as the app):
+
+| | Round 1 | Round 2 | Round 2b |
+|---|---|---|---|
+| Real tuning photos, correct by eye | 10/20 | 17/20 | **18/20** |
+| Rendered tuning set (IoU ≥ 0.9) | 16/20 | 9/20 | **18/20** |
+| Rendered held-out set | 17/20 | 10/20 | **18/20** |
+| Mac ms per 640×480 frame, real photos (median) | 6.5 | 6.3 | **7.9** |
+| Release APK, arm64 | 13.82 MB | 13.86 MB | 13.87 MB |
+
+- Round 2 lost white-desk, shadow, small-page and receipt photos to its page rules (25% minimum,
+  1:2 maximum); 2b brings them all back.
+- Still failing in 2b:
+  - real 013823 takes in desk above and to the right of the page
+  - real 013639 (blurred, mostly hand) now outlines the visible scrap of paper instead of finding nothing
+  - rendered g06 cluttered desk (0.39)
+  - rendered g20 finger (0.88; it passed in round 1)
+  - rendered held-out g14 partial (0.897, just under; it passed in round 1)
+  - rendered held-out g15 book (0.84)
+- Round 2b is about 25% slower than round 2 on the Mac, because it looks beyond the first page it finds
+  for a closed outline. On the phone, round 1 ran about 5× the Mac's time, so expect around 40 ms per
+  frame: **the under-25 ms target is likely missed.** The phone benchmark
+  (`FolioSpikeG-r2b-tests.apk`, which carries the 20 tuning photos as git-ignored assets) will say.
+
+**Still to do:** install r2b and its tests on the phone, take the fresh 20 photos, then run the phone
+benchmark, measure the fresh set once, and do the live test (real paper, and a laptop screen that must
+get no outline).

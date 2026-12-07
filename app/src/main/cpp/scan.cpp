@@ -12,8 +12,8 @@ using namespace cv;
 namespace scan {
 
 static const int WORK = 400;  // default: detection runs on the frame scaled so its long side is this many pixels
-static const float MIN_AREA = 0.25f;   // a page covers at least this share of the frame
-static const float MAX_ASPECT = 2.0f;  // and is between 1:1 and 1:2
+static const float MIN_AREA = 0.12f;   // a page covers at least this share of the frame
+static const float MAX_ASPECT = 3.5f;  // and is between 1:1 and 1:3.5 (receipts)
 static const float MIN_PAPER = 0.75f;  // and is mostly bright paper inside
 static const int GREY_CHROMA = 24;     // |Cb-128| + |Cr-128| below this counts as unsaturated
 
@@ -79,9 +79,9 @@ static std::vector<Point2f> quadFrom(const std::vector<Point>& contour) {
  * out to the frame instead of shrinking to a box inside it. [realSides] counts sides that are mostly on a
  * real edge inside the frame; a page needs two, so the frame border alone can't make a page.
  */
-static double support(const std::vector<Point2f>& q, const Mat& edges, const Mat& paper, bool everySide, int& realSides) {
+static double support(const std::vector<Point2f>& q, const Mat& edges, const Mat& paper, bool everySide, int& realSides, int& borderSamples) {
     int hit = 0, in = 0;
-    realSides = 0;
+    realSides = 0; borderSamples = 0;
     for (int i = 0; i < 4; i++) {
         int sideHit = 0, sideIn = 0, edgeIn = 0, edgeHit = 0;
         Point2f a = q[i], b = q[(i + 1) % 4];
@@ -91,7 +91,7 @@ static double support(const std::vector<Point2f>& q, const Mat& edges, const Mat
             int x = cvRound(p.x), y = cvRound(p.y);
             if (x < -2 || y < -2 || x > edges.cols + 1 || y > edges.rows + 1) continue;  // beyond the frame
             if (x <= 3 || y <= 3 || x >= edges.cols - 4 || y >= edges.rows - 4) {
-                in++; edgeIn++;
+                in++; edgeIn++; borderSamples++;
                 if (paper.at<uchar>(std::min(std::max(y, 5), paper.rows - 6), std::min(std::max(x, 5), paper.cols - 6))) { hit++; edgeHit++; }
                 continue;
             }
@@ -111,7 +111,7 @@ static double support(const std::vector<Point2f>& q, const Mat& edges, const Mat
  * bright paper ([paper]) and, if colour is known, mostly unsaturated ([chroma]). [bright] is the share
  * of paper inside, used to rank pages (an outline that takes in a strip of desk ranks lower).
  */
-static bool pageLike(const std::vector<Point2f>& q, const Mat& paper, const Mat& chroma, double& bright) {
+static bool pageLike(const std::vector<Point2f>& q, const Mat& paper, const Mat& chroma, double minPaper, double& bright) {
     std::vector<Point2f> frame{{0, 0}, {(float)paper.cols, 0}, {(float)paper.cols, (float)paper.rows}, {0, (float)paper.rows}}, in;
     double a = intersectConvexConvex(q, frame, in, true);
     if (a < MIN_AREA * paper.cols * paper.rows || in.size() < 3) return false;
@@ -130,7 +130,7 @@ static bool pageLike(const std::vector<Point2f>& q, const Mat& paper, const Mat&
     Mat t;
     bitwise_and(paper(box), mask, t);
     bright = countNonZero(t) / total;
-    if (bright < MIN_PAPER) return false;
+    if (bright < minPaper) return false;
     if (!chroma.empty()) {
         Mat grey;
         threshold(chroma(box), grey, GREY_CHROMA - 1, 255, THRESH_BINARY_INV);
@@ -138,6 +138,37 @@ static bool pageLike(const std::vector<Point2f>& q, const Mat& paper, const Mat&
         if (countNonZero(t) / total < MIN_PAPER) return false;
     }
     return true;
+}
+
+/**
+ * A screen, not a page: a thin dark band (a bezel) runs just outside at least three sides, with something
+ * clearly brighter beyond it. A page on a dark desk is dark at both distances; on a light desk, at neither.
+ */
+static bool screenLike(const std::vector<Point2f>& q, const Mat& g, int p95) {
+    Point2f c(0, 0);
+    for (auto& p : q) c += p * 0.25f;
+    float nearD = 0.008f * std::max(g.cols, g.rows) + 2, farD = 0.04f * std::max(g.cols, g.rows);
+    int bezels = 0;
+    for (int i = 0; i < 4; i++) {
+        Point2f a = q[i], b = q[(i + 1) % 4], d = b - a;
+        Point2f n(-d.y, d.x);
+        n *= (float)(1 / (norm(n) + 1e-9));
+        if (n.dot((a + b) * 0.5f - c) < 0) n = -n;  // outward
+        std::vector<int> nearV, farV;
+        for (int k = 1; k < 12; k++) {
+            Point2f m = a + d * (k / 12.0f), pn = m + n * nearD, pf = m + n * farD;
+            auto inside = [&](Point2f p) { return p.x >= 0 && p.y >= 0 && p.x <= g.cols - 1 && p.y <= g.rows - 1; };
+            if (!inside(pn) || !inside(pf)) continue;
+            nearV.push_back(g.at<uchar>(cvRound(pn.y), cvRound(pn.x)));
+            farV.push_back(g.at<uchar>(cvRound(pf.y), cvRound(pf.x)));
+        }
+        if (nearV.size() < 6) continue;
+        std::nth_element(nearV.begin(), nearV.begin() + nearV.size() / 2, nearV.end());
+        std::nth_element(farV.begin(), farV.begin() + farV.size() / 2, farV.end());
+        int nm = nearV[nearV.size() / 2], fm = farV[farV.size() / 2];
+        if (nm < 0.30 * p95 && fm - nm > 0.20 * p95) bezels++;
+    }
+    return bezels >= 3;
 }
 
 /** Area of the quad inside the frame, as a share of the frame (corners may lie outside for cut-off pages). */
@@ -254,9 +285,15 @@ Quad detect(const Mat& gray0, const Mat& chroma0, int work) {
     for (size_t i = 0; i < cands.size(); i++)
         if (cands[i].size() == 4) byArea.emplace_back(std::min(1.0, area(cands[i]) / frame), i);
     std::sort(byArea.begin(), byArea.end(), [](auto& x, auto& y) { return x.first > y.first; });
-    double best = 0;
+    // A page closed by four real edges ("closed") is trusted more than one that leans on the frame border: it
+    // may be shadowed, and it wins over a larger border outline that contains it if it is at least half
+    // its size (on a white desk the desk next to the page passes for paper along the border).
+    double best = 0, bestAf = 0, closedBest = 0;
+    bool bestUsesBorder = false;
+    Quad closed;
     for (auto& [bound, i] : byArea) {
-        if (bound < MIN_AREA || bound + 0.02 <= best) break;
+        if (bound < MIN_AREA) break;
+        if (bound + 0.02 <= best && (!bestUsesBorder || bound < 0.5 * bestAf || !closed.p.empty())) break;
         bool fromLines = i >= traced && i < traced + lineCount;
         auto o = order(cands[i]);
         if (!plausible(o)) continue;
@@ -264,19 +301,25 @@ Quad detect(const Mat& gray0, const Mat& chroma0, int work) {
         if (af < MIN_AREA || af > 0.99) continue;
         // Lines of text and boxes make well-supported quads too, but always inside the page: among
         // page-like outlines that are mostly on edges, the largest wins, less any desk taken in.
-        int real1 = 0, real2 = 0;
-        double s1 = support(o, thick, paper, fromLines, real1), s2 = 0.9 * support(o, thickFaint, paper, fromLines, real2);
+        int real1 = 0, real2 = 0, border1 = 0, border2 = 0;
+        double s1 = support(o, thick, paper, fromLines, real1, border1), s2 = 0.9 * support(o, thickFaint, paper, fromLines, real2, border2);
         double sup = std::max(s1, s2);
+        int real = std::max(real1, real2), border = s1 >= s2 ? border1 : border2;
+        bool isClosed = real == 4 && border == 0 && sup >= 0.85;
+        bool fourEdges = real == 4 && border == 0 && sup >= 0.7;  // a shadow can break up the outline a little
         double bright = 0;
-        bool page = sup >= 0.55 && (s1 >= s2 ? real1 : real2) >= 2 && pageLike(o, paper, chroma, bright);
+        bool page = sup >= 0.55 && real >= 2 && pageLike(o, paper, chroma, isClosed ? 0.45 : fourEdges ? 0.6 : MIN_PAPER, bright) && !screenLike(o, g, p95);
 #ifdef SCAN_DEBUG
         if (af > 0.6) fprintf(stderr, "  cand %s af %.2f sup %.2f real %d/%d bright %.2f page %d  (%.0f,%.0f)(%.0f,%.0f)(%.0f,%.0f)(%.0f,%.0f)\n",
             fromLines ? "line" : (i < traced ? "trace" : "region"), af, sup, real1, real2, bright, page, o[0].x, o[0].y, o[1].x, o[1].y, o[2].x, o[2].y, o[3].x, o[3].y);
 #endif
         if (!page) continue;
-        double sc = af * bright * bright + 0.02 * sup;
-        if (sc > best) { best = sc; out.p = o; out.score = (float)sup; }
+        if (isClosed && af > closedBest) { closedBest = af; closed.p = o; closed.score = (float)sup; }
+        // desk taken into the outline lowers its paper share; a closed outline's low share is shadow, not desk
+        double sc = af * (fourEdges ? 1.0 : bright * bright) + 0.02 * sup;
+        if (sc > best) { best = sc; bestAf = af; bestUsesBorder = border > 0; out.p = o; out.score = (float)sup; }
     }
+    if (bestUsesBorder && !closed.p.empty() && closedBest >= 0.5 * bestAf) out = closed;
     if (out.p.empty()) return out;
     for (auto& p : out.p) p *= (float)(1 / s);
     return out;
