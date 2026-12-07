@@ -3,12 +3,19 @@
 #include "scan.hpp"
 #include <algorithm>
 #include <cmath>
+#ifdef SCAN_DEBUG
+#include <cstdio>
+#endif
 
 using namespace cv;
 
 namespace scan {
 
-static const int WORK = 400;  // detection runs on the frame scaled so its long side is this many pixels
+static const int WORK = 400;  // default: detection runs on the frame scaled so its long side is this many pixels
+static const float MIN_AREA = 0.25f;   // a page covers at least this share of the frame
+static const float MAX_ASPECT = 2.0f;  // and is between 1:1 and 1:2
+static const float MIN_PAPER = 0.75f;  // and is mostly bright paper inside
+static const int GREY_CHROMA = 24;     // |Cb-128| + |Cr-128| below this counts as unsaturated
 
 static double cross(Point2f o, Point2f a, Point2f b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); }
 
@@ -67,30 +74,70 @@ static std::vector<Point2f> quadFrom(const std::vector<Point>& contour) {
 }
 
 /**
- * Share of the quad's sides that lie on an edge. Parts of the sides on or outside the frame border (a page
- * cut off by the frame) are left out, but at least half the outline must be inside the frame, so a shadow
- * edge plus the frame border can't pass for a page.
+ * Share of the quad's outline that lies on a page edge. A side lying along the frame border counts where
+ * the paper runs into the border there (a page cut off by the frame), so the outline can follow the page
+ * out to the frame instead of shrinking to a box inside it. [realSides] counts sides that are mostly on a
+ * real edge inside the frame; a page needs two, so the frame border alone can't make a page.
  */
-static double support(const std::vector<Point2f>& q, const Mat& edges, bool everySide) {
-    int hit = 0, in = 0, all = 0;
+static double support(const std::vector<Point2f>& q, const Mat& edges, const Mat& paper, bool everySide, int& realSides) {
+    int hit = 0, in = 0;
+    realSides = 0;
     for (int i = 0; i < 4; i++) {
-        int sideHit = 0, sideIn = 0;
+        int sideHit = 0, sideIn = 0, edgeIn = 0, edgeHit = 0;
         Point2f a = q[i], b = q[(i + 1) % 4];
         int n = std::max(8, (int)(norm(b - a) / 2));
         for (int k = 1; k < n; k++) {
             Point2f p = a + (b - a) * (float)k / (float)n;
             int x = cvRound(p.x), y = cvRound(p.y);
-            all++;
-            if (x <= 3 || y <= 3 || x >= edges.cols - 4 || y >= edges.rows - 4) continue;
+            if (x < -2 || y < -2 || x > edges.cols + 1 || y > edges.rows + 1) continue;  // beyond the frame
+            if (x <= 3 || y <= 3 || x >= edges.cols - 4 || y >= edges.rows - 4) {
+                in++; edgeIn++;
+                if (paper.at<uchar>(std::min(std::max(y, 5), paper.rows - 6), std::min(std::max(x, 5), paper.cols - 6))) { hit++; edgeHit++; }
+                continue;
+            }
             in++; sideIn++;
             if (edges.at<uchar>(y, x)) { hit++; sideHit++; }
         }
+        if (sideIn > 10 && sideHit >= 0.5 * sideIn) realSides++;
         // for quads built from straight lines, every side inside the frame must be mostly on an edge, so one
         // stray line (a finger, a pen) can't stretch the page. Traced outlines may bow (a curled page).
         if (everySide && sideIn > 10 && sideHit < 0.4 * sideIn) return 0;
     }
-    if (all == 0 || in < all / 2) return 0;
-    return (double)hit / in;
+    return in == 0 ? 0 : (double)hit / in;
+}
+
+/**
+ * Whether the part of [q] inside the frame looks like a page: big enough, between 1:1 and 1:2, mostly
+ * bright paper ([paper]) and, if colour is known, mostly unsaturated ([chroma]). [bright] is the share
+ * of paper inside, used to rank pages (an outline that takes in a strip of desk ranks lower).
+ */
+static bool pageLike(const std::vector<Point2f>& q, const Mat& paper, const Mat& chroma, double& bright) {
+    std::vector<Point2f> frame{{0, 0}, {(float)paper.cols, 0}, {(float)paper.cols, (float)paper.rows}, {0, (float)paper.rows}}, in;
+    double a = intersectConvexConvex(q, frame, in, true);
+    if (a < MIN_AREA * paper.cols * paper.rows || in.size() < 3) return false;
+    RotatedRect r = minAreaRect(in);
+    double lo = std::min(r.size.width, r.size.height), hi = std::max(r.size.width, r.size.height);
+    if (lo <= 0 || hi / lo > MAX_ASPECT) return false;
+    std::vector<Point> poly;
+    for (auto& p : in) poly.emplace_back(cvRound(p.x), cvRound(p.y));
+    Rect box = boundingRect(poly) & Rect(0, 0, paper.cols, paper.rows);
+    if (box.area() == 0) return false;
+    Mat mask = Mat::zeros(box.size(), CV_8U);
+    for (auto& p : poly) p -= box.tl();
+    fillConvexPoly(mask, poly, Scalar(255));
+    double total = countNonZero(mask);
+    if (total == 0) return false;
+    Mat t;
+    bitwise_and(paper(box), mask, t);
+    bright = countNonZero(t) / total;
+    if (bright < MIN_PAPER) return false;
+    if (!chroma.empty()) {
+        Mat grey;
+        threshold(chroma(box), grey, GREY_CHROMA - 1, 255, THRESH_BINARY_INV);
+        bitwise_and(grey, mask, t);
+        if (countNonZero(t) / total < MIN_PAPER) return false;
+    }
+    return true;
 }
 
 /** Area of the quad inside the frame, as a share of the frame (corners may lie outside for cut-off pages). */
@@ -112,8 +159,13 @@ static void lineQuads(const Mat& edges, std::vector<std::vector<Point2f>>& out) 
             if (dt < 0.10 && std::abs(std::abs(l[0]) - std::abs(k[0])) < 12) { dup = true; break; }
         }
         if (!dup) lines.push_back(l);
-        if (lines.size() >= 20) break;
+        if (lines.size() >= 14) break;
     }
+    // the frame's own borders, so a page running off the frame can be closed along the border
+    lines.push_back(Vec2f(0, (float)(CV_PI / 2)));
+    lines.push_back(Vec2f((float)(edges.rows - 1), (float)(CV_PI / 2)));
+    lines.push_back(Vec2f(0, 0));
+    lines.push_back(Vec2f((float)(edges.cols - 1), 0));
     auto meet = [](Vec2f a, Vec2f b, Point2f& p) {
         double ca = std::cos(a[1]), sa = std::sin(a[1]), cb = std::cos(b[1]), sb = std::sin(b[1]);
         double d = ca * sb - sa * cb;
@@ -140,9 +192,9 @@ static void lineQuads(const Mat& edges, std::vector<std::vector<Point2f>>& out) 
     }
 }
 
-Quad detect(const Mat& gray0) {
+Quad detect(const Mat& gray0, const Mat& chroma0, int work) {
     Quad out;
-    double s = (double)WORK / std::max(gray0.cols, gray0.rows);
+    double s = (double)work / std::max(gray0.cols, gray0.rows);
     Mat g;
     resize(gray0, g, Size(), s, s, INTER_AREA);
     GaussianBlur(g, g, Size(5, 5), 0);
@@ -184,25 +236,122 @@ Quad detect(const Mat& gray0) {
     cs.clear();
     findContours(bin, cs, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE);
     for (auto& c : cs) if (std::abs(contourArea(c)) > 0.08 * frame) cands.push_back(quadFrom(c));
+    Mat chroma;
+    if (!chroma0.empty()) resize(chroma0, chroma, g.size(), 0, 0, INTER_AREA);
+    // paper: brighter than 55% of the frame's bright level (Otsu would split dim paper from bright paper
+    // when the page fills the frame), text and thin lines closed over
+    int gh[256] = {0};
+    for (int y = 0; y < g.rows; y++) for (int x = 0; x < g.cols; x++) gh[g.at<uchar>(y, x)]++;
+    int p95 = 255;
+    for (int i = 0, a = 0; i < 256; i++) { a += gh[i]; if (a >= 0.95 * frame) { p95 = i; break; } }
+    Mat paper;
+    threshold(g, paper, 0.55 * p95, 255, THRESH_BINARY);
+    morphologyEx(paper, paper, MORPH_CLOSE, getStructuringElement(MORPH_RECT, Size(7, 7)));
 
+    // Largest first: a candidate's area (capped at the frame) bounds its score, so once a page is found,
+    // the smaller candidates left can't beat it and are skipped.
+    std::vector<std::pair<double, size_t>> byArea;
+    for (size_t i = 0; i < cands.size(); i++)
+        if (cands[i].size() == 4) byArea.emplace_back(std::min(1.0, area(cands[i]) / frame), i);
+    std::sort(byArea.begin(), byArea.end(), [](auto& x, auto& y) { return x.first > y.first; });
     double best = 0;
-    for (size_t i = 0; i < cands.size(); i++) {
-        auto& q = cands[i];
+    for (auto& [bound, i] : byArea) {
+        if (bound < MIN_AREA || bound + 0.02 <= best) break;
         bool fromLines = i >= traced && i < traced + lineCount;
-        if (q.size() != 4) continue;
-        auto o = order(q);
+        auto o = order(cands[i]);
         if (!plausible(o)) continue;
         double af = areaInFrame(o, g.size());
-        if (af < 0.08 || af > 0.985) continue;
-        // Lines of text make well-supported quads too, but always inside the page: among outlines that
-        // are mostly on edges, the largest wins.
-        double sup = std::max(support(o, thick, fromLines), 0.9 * support(o, thickFaint, fromLines));
-        if (sup < 0.55) continue;
-        double sc = af + 0.05 * sup;
+        if (af < MIN_AREA || af > 0.99) continue;
+        // Lines of text and boxes make well-supported quads too, but always inside the page: among
+        // page-like outlines that are mostly on edges, the largest wins, less any desk taken in.
+        int real1 = 0, real2 = 0;
+        double s1 = support(o, thick, paper, fromLines, real1), s2 = 0.9 * support(o, thickFaint, paper, fromLines, real2);
+        double sup = std::max(s1, s2);
+        double bright = 0;
+        bool page = sup >= 0.55 && (s1 >= s2 ? real1 : real2) >= 2 && pageLike(o, paper, chroma, bright);
+#ifdef SCAN_DEBUG
+        if (af > 0.6) fprintf(stderr, "  cand %s af %.2f sup %.2f real %d/%d bright %.2f page %d  (%.0f,%.0f)(%.0f,%.0f)(%.0f,%.0f)(%.0f,%.0f)\n",
+            fromLines ? "line" : (i < traced ? "trace" : "region"), af, sup, real1, real2, bright, page, o[0].x, o[0].y, o[1].x, o[1].y, o[2].x, o[2].y, o[3].x, o[3].y);
+#endif
+        if (!page) continue;
+        double sc = af * bright * bright + 0.02 * sup;
         if (sc > best) { best = sc; out.p = o; out.score = (float)sup; }
     }
     if (out.p.empty()) return out;
     for (auto& p : out.p) p *= (float)(1 / s);
+    return out;
+}
+
+Quad refine(const Mat& gray0, const Quad& q0) {
+    if (q0.p.size() != 4) return q0;
+    const int R = 1600;  // refine on the photo scaled to this long side
+    double k = std::min(1.0, (double)R / std::max(gray0.cols, gray0.rows));
+    Mat g;
+    if (k < 1) resize(gray0, g, Size(), k, k, INTER_AREA); else g = gray0;
+    GaussianBlur(g, g, Size(3, 3), 0);
+    Mat gx, gy;
+    Sobel(g, gx, CV_32F, 1, 0); Sobel(g, gy, CV_32F, 0, 1);
+    std::vector<Point2f> q;
+    for (auto& p : q0.p) q.push_back(p * (float)k);
+    float reach = 0.012f * std::max(g.cols, g.rows), border = 0.01f * std::max(g.cols, g.rows);
+    auto onBorder = [&](Point2f p) { return p.x < border || p.y < border || p.x > g.cols - border || p.y > g.rows - border; };
+    std::vector<Vec4f> lines(4);
+    std::vector<bool> moved(4, false);
+    for (int i = 0; i < 4; i++) {
+        Point2f a = q[i], b = q[(i + 1) % 4], d = b - a;
+        float len = (float)norm(d);
+        Point2f u = d * (1 / len), nrm(-u.y, u.x);
+        lines[i] = Vec4f(u.x, u.y, a.x, a.y);
+        if (onBorder(a + d * 0.5f) && (onBorder(a) || onBorder(b))) continue;  // a side along the frame border
+        std::vector<Point2f> pts;
+        float best0 = 0;
+        int n = 48;
+        for (int s = 2; s < n - 2; s++) {
+            Point2f c = a + d * ((float)s / n);
+            float bm = 0; Point2f bp;
+            for (float t = -reach; t <= reach; t += 1) {
+                Point2f p = c + nrm * t;
+                int x = cvRound(p.x), y = cvRound(p.y);
+                if (x < 1 || y < 1 || x >= g.cols - 1 || y >= g.rows - 1) continue;
+                float m = std::abs(gx.at<float>(y, x) * nrm.x + gy.at<float>(y, x) * nrm.y);  // gradient across the side
+                if (m > bm) { bm = m; bp = p; }
+            }
+            if (bm > 40) { pts.push_back(bp); best0 += bm; }
+        }
+        if ((int)pts.size() < n / 2) continue;  // no clear edge along most of the side
+        Vec4f l;
+        fitLine(pts, l, DIST_HUBER, 0, 0.01, 0.01);
+        Point2f lu(l[0], l[1]);
+        if (std::abs(lu.dot(u)) < 0.995) continue;  // fitted edge turned away from the side: keep the side
+        lines[i] = l; moved[i] = true;
+    }
+    auto meet = [](Vec4f a, Vec4f b, Point2f& p) {
+        float det = a[0] * b[1] - a[1] * b[0];
+        if (std::abs(det) < 1e-4) return false;
+        float t = ((b[2] - a[2]) * b[1] - (b[3] - a[3]) * b[0]) / det;
+        p = Point2f(a[2] + a[0] * t, a[3] + a[1] * t);
+        return true;
+    };
+    Quad out = q0;
+    for (int i = 0; i < 4; i++) {
+        int prev = (i + 3) % 4;  // corner i joins side prev (into it) and side i (out of it)
+        if (!moved[prev] && !moved[i]) continue;
+        Point2f p;
+        if (!meet(lines[prev], lines[i], p)) continue;
+        if (norm(p - q[i]) > 3 * reach) continue;  // a corner shouldn't jump far
+        out.p[i] = p * (float)(1 / k);
+    }
+    return out;
+}
+
+Mat chromaOf(const Mat& bgr) {
+    Mat ycc, out;
+    cvtColor(bgr, ycc, COLOR_BGR2YCrCb);
+    std::vector<Mat> c;
+    split(ycc, c);
+    Mat a, b;
+    absdiff(c[1], Scalar(128), a); absdiff(c[2], Scalar(128), b);
+    add(a, b, out);
     return out;
 }
 

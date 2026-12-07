@@ -10,9 +10,9 @@ object ScanNative {
     /** Filters, in the order scan.hpp numbers them. Every one includes shadow removal. */
     enum class Filter(val label: String) { Original("Original"), Auto("Auto"), BlackWhite("B&W"), Grayscale("Grayscale"), ColourBoost("Colour boost") }
 
-    /** Finds the page in a camera frame's Y plane. Null if there is none. */
-    external fun detectGray(y: ByteBuffer, width: Int, height: Int, rowStride: Int): FloatArray?
-    /** Finds the page in an ARGB_8888 bitmap. */
+    /** Finds the page in a YUV_420_888 camera frame (U and V give saturation). Null if there is none. */
+    external fun detectYuv(y: ByteBuffer, u: ByteBuffer, v: ByteBuffer, width: Int, height: Int, yStride: Int, uvStride: Int, uvPixelStride: Int): FloatArray?
+    /** Finds the page in an ARGB_8888 photo, with the sides refined on the full-resolution image. */
     external fun detectBitmap(bitmap: Bitmap): FloatArray?
     external fun outputSize(corners: FloatArray): IntArray
     external fun processInto(src: Bitmap, corners: FloatArray, filter: Int, dst: Bitmap): Boolean

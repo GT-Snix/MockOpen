@@ -111,17 +111,18 @@ class SpikeGActivity : ComponentActivity() {
     private fun analyse(img: ImageProxy) {
         img.use {
             if (capturing) return
-            val y = it.planes[0]
+            val (y, u, v) = it.planes
             val t0 = SystemClock.elapsedRealtimeNanos()
-            val q = ScanNative.detectGray(y.buffer, it.width, it.height, y.rowStride)
+            val q = ScanNative.detectYuv(y.buffer, u.buffer, v.buffer, it.width, it.height, y.rowStride, u.rowStride, u.pixelStride)
             val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1_000_000
             synchronized(frameMs) { frameMs += ms; if (frameMs.size > 200) frameMs.removeAt(0) }
             val rot = it.imageInfo.rotationDegrees
             val (uw, uh) = if (rot % 180 == 0) it.width to it.height else it.height to it.width
             val upright = q?.let { c -> rotate(c, rot, it.width, it.height) }
             val fire = auto.update(upright, uw)
+            val shownCorners = auto.corners
             runOnUiThread {
-                overlay.set(upright, uw, uh)
+                overlay.set(shownCorners, uw, uh)
                 status.text = when {
                     upright == null -> "Looking for a page  ·  ${ms} ms/frame (${it.width}x${it.height})"
                     else -> "Hold still ${auto.progress}/10  ·  ${ms} ms/frame"

@@ -14,8 +14,22 @@ struct Quad {
 
 enum class Filter { Original = 0, Auto = 1, BlackWhite = 2, Grayscale = 3, ColourBoost = 4 };
 
-/** Finds the page in an 8-bit grey frame of any size (a camera frame's Y plane, or a photo). */
-Quad detect(const cv::Mat& gray);
+/**
+ * Finds the page in an 8-bit grey frame of any size (a camera frame's Y plane, or a photo). [chroma], if not
+ * empty, is |Cb-128| + |Cr-128| per pixel at any size (a page is unsaturated). Detection runs on the frame
+ * scaled so its long side is [work] pixels.
+ */
+Quad detect(const cv::Mat& gray, const cv::Mat& chroma = cv::Mat(), int work = 400);
+
+/**
+ * Moves each side of [q] (corners in [gray]'s pixels) onto the strongest straight edge within a few
+ * pixels of it in the full-resolution [gray], for a precise crop of the captured photo. Sides along the
+ * frame border, and sides with no clear edge nearby, stay where they are.
+ */
+Quad refine(const cv::Mat& gray, const Quad& q);
+
+/** |Cb-128| + |Cr-128| of a BGR image, for detect(). */
+cv::Mat chromaOf(const cv::Mat& bgr);
 
 /** The page cut out and flattened to a rectangle, from a full-size colour image (BGR or RGBA order kept). */
 cv::Mat warp(const cv::Mat& img, const std::vector<cv::Point2f>& corners);

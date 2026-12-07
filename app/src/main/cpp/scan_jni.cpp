@@ -37,16 +37,39 @@ std::vector<Point2f> quadOf(JNIEnv* env, jfloatArray a) {
 
 extern "C" {
 
-JNIEXPORT jfloatArray JNICALL Java_app_folio_ScanNative_detectGray(JNIEnv* env, jobject, jobject buf, jint w, jint h, jint stride) {
-    auto* p = (uchar*)env->GetDirectBufferAddress(buf);
-    if (!p) return nullptr;
-    return corners(env, scan::detect(Mat(h, w, CV_8UC1, p, (size_t)stride)));
+/** A camera frame (YUV_420_888): Y for edges, U and V (half size) for saturation. */
+JNIEXPORT jfloatArray JNICALL Java_app_folio_ScanNative_detectYuv(JNIEnv* env, jobject, jobject yb, jobject ub, jobject vb, jint w, jint h,
+                                                                   jint yStride, jint uvStride, jint uvPixel) {
+    auto* y = (uchar*)env->GetDirectBufferAddress(yb);
+    auto* u = (uchar*)env->GetDirectBufferAddress(ub);
+    auto* v = (uchar*)env->GetDirectBufferAddress(vb);
+    if (!y) return nullptr;
+    Mat chroma;
+    if (u && v) {
+        chroma.create(h / 2, w / 2, CV_8U);
+        for (int r = 0; r < h / 2; r++) {
+            const uchar* ur = u + (size_t)r * uvStride; const uchar* vr = v + (size_t)r * uvStride;
+            uchar* o = chroma.ptr(r);
+            for (int c = 0; c < w / 2; c++) o[c] = (uchar)std::min(255, std::abs(ur[c * uvPixel] - 128) + std::abs(vr[c * uvPixel] - 128));
+        }
+    }
+    return corners(env, scan::detect(Mat(h, w, CV_8UC1, y, (size_t)yStride), chroma));
 }
 
+/** A captured photo: detect, then refine the sides on the full-resolution image. */
 JNIEXPORT jfloatArray JNICALL Java_app_folio_ScanNative_detectBitmap(JNIEnv* env, jobject, jobject bmp) {
-    Mat gray;
-    { Locked l(env, bmp); if (l.m.empty()) return nullptr; cvtColor(l.m, gray, COLOR_RGBA2GRAY); }
-    return corners(env, scan::detect(gray));
+    Mat gray, chroma;
+    {
+        Locked l(env, bmp); if (l.m.empty()) return nullptr;
+        cvtColor(l.m, gray, COLOR_RGBA2GRAY);
+        Mat small, bgr;
+        double k = 400.0 / std::max(l.m.cols, l.m.rows);
+        resize(l.m, small, Size(), k, k, INTER_AREA);
+        cvtColor(small, bgr, COLOR_RGBA2BGR);
+        chroma = scan::chromaOf(bgr);
+    }
+    auto q = scan::detect(gray, chroma);
+    return corners(env, q.p.empty() ? q : scan::refine(gray, q));
 }
 
 JNIEXPORT jintArray JNICALL Java_app_folio_ScanNative_outputSize(JNIEnv* env, jobject, jfloatArray quad) {
@@ -69,16 +92,26 @@ JNIEXPORT jboolean JNICALL Java_app_folio_ScanNative_processInto(JNIEnv* env, jo
 
 /** Benchmark, as the desktop harness: [ms per 640x480 frame, ms per photo, 8 corners or NaN], medians of [reps]. */
 JNIEXPORT jfloatArray JNICALL Java_app_folio_ScanNative_bench(JNIEnv* env, jobject, jobject bmp, jint reps) {
-    Mat gray, frame;
-    { Locked l(env, bmp); if (l.m.empty()) return nullptr; cvtColor(l.m, gray, COLOR_RGBA2GRAY); }
-    resize(gray, frame, Size(480, 640), 0, 0, INTER_AREA);
+    Mat gray, frame, chroma, frameChroma;
+    {
+        Locked l(env, bmp); if (l.m.empty()) return nullptr;
+        cvtColor(l.m, gray, COLOR_RGBA2GRAY);
+        Mat bgr, small;
+        cvtColor(l.m, bgr, COLOR_RGBA2BGR);
+        chroma = scan::chromaOf(bgr);
+        bool portrait = gray.rows >= gray.cols;
+        Size fs = portrait ? Size(480, 640) : Size(640, 480);  // a camera frame
+        resize(bgr, small, Size(fs.width / 2, fs.height / 2), 0, 0, INTER_AREA);
+        frameChroma = scan::chromaOf(small);
+        resize(gray, frame, fs, 0, 0, INTER_AREA);
+    }
     std::vector<double> tf, tp;
     scan::Quad q;
     for (int k = 0; k < reps; k++) {
         auto a = std::chrono::steady_clock::now();
-        scan::detect(frame);
+        scan::detect(frame, frameChroma);
         auto b = std::chrono::steady_clock::now();
-        q = scan::detect(gray);
+        q = scan::detect(gray, chroma);
         auto c = std::chrono::steady_clock::now();
         tf.push_back(std::chrono::duration<double, std::milli>(b - a).count());
         tp.push_back(std::chrono::duration<double, std::milli>(c - b).count());
