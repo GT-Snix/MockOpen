@@ -204,8 +204,13 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
                 val u = Uri.parse(r.uri)
                 val f = File(u.path ?: continue)
                 if (u.scheme != "file" || f.parentFile != old || !f.isFile) continue
-                runCatching { files.create(r.name) { o -> f.inputStream().use { it.copyTo(o) } } }
-                    .onSuccess { moved[r.uri] = it.toString(); f.delete() }
+                RecentCopies.moveCopy(
+                    originalBytes = f.length(),
+                    copy = { files.create(r.name) { o -> f.inputStream().use { it.copyTo(o) } }.toString() },
+                    sizeOf = { files.size(Uri.parse(it)) },
+                    discard = { files.delete(Uri.parse(it)) },
+                    deleteOriginal = { f.delete() },
+                )?.let { moved[r.uri] = it }
             }
         }
         if (moved.isNotEmpty()) saveRecents(recents.map { r -> moved[r.uri]?.let { r.copy(uri = it) } ?: r })

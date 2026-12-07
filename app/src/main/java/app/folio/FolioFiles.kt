@@ -64,6 +64,12 @@ class FolioFiles(private val ctx: Context) {
         else -> runCatching { ctx.contentResolver.openFileDescriptor(uri, "r")?.use { true } }.getOrNull() == true
     }
 
+    /** The size of the file at [uri] as it reads back now, or null if it can't be read. */
+    fun size(uri: Uri): Long? = runCatching {
+        if (uri.scheme == "file") File(uri.path!!).takeIf { it.isFile }?.length()
+        else ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+    }.getOrNull()?.takeIf { it >= 0 }
+
     /** Free space where copies go, in bytes. */
     fun freeSpace(): Long = (if (shared) ctx.getExternalFilesDir(null) else privateDir)?.usableSpace ?: privateDir.usableSpace
 

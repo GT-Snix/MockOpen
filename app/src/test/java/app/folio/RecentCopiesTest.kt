@@ -91,4 +91,41 @@ class RecentCopiesTest {
         assertEquals("A (1).pdf", FolioNames.unique("A.pdf", setOf("A.pdf")))
         assertEquals("A (3).pdf", FolioNames.unique("A.pdf", setOf("A.pdf", "A (1).pdf", "A (2).pdf")))
     }
+
+    // ---------------------------------------------------------------- moving a private copy
+
+    /** Records what moveCopy did: the new file's size as it reads back is [readBack]. */
+    private class FakeMove(private val readBack: Long?, private val fail: Boolean = false) {
+        val log = ArrayList<String>()
+        suspend fun copy(): String { log += "copy"; if (fail) throw java.io.IOException("disk full"); return "content://new/1" }
+        fun sizeOf(uri: String): Long? { log += "size $uri"; return readBack }
+        fun discard(uri: String) { log += "discard $uri" }
+        fun deleteOriginal() { log += "delete original" }
+        fun run(bytes: Long) = kotlinx.coroutines.runBlocking { RecentCopies.moveCopy(bytes, ::copy, ::sizeOf, ::discard, ::deleteOriginal) }
+    }
+
+    @Test fun originalIsDeletedOnlyAfterTheNewCopyReadsBackWithTheSameSize() {
+        val m = FakeMove(readBack = 5000)
+        assertEquals("content://new/1", m.run(5000))
+        assertEquals(listOf("copy", "size content://new/1", "delete original"), m.log)
+    }
+
+    @Test fun shortCopyIsDiscardedAndTheOriginalKept() {
+        val m = FakeMove(readBack = 4096)
+        assertNull(m.run(5000))
+        assertEquals(listOf("copy", "size content://new/1", "discard content://new/1"), m.log)
+    }
+
+    @Test fun unreadableCopyIsDiscardedAndTheOriginalKept() {
+        val m = FakeMove(readBack = null)
+        assertNull(m.run(5000))
+        assertFalse("delete original" in m.log)
+        assertTrue("discard content://new/1" in m.log)
+    }
+
+    @Test fun failedCopyKeepsTheOriginalAndChecksNothing() {
+        val m = FakeMove(readBack = 5000, fail = true)
+        assertNull(m.run(5000))
+        assertEquals(listOf("copy"), m.log)
+    }
 }

@@ -25,6 +25,26 @@ object RecentCopies {
      */
     fun existingCopy(origin: String, entries: List<Pair<String, String?>>, exists: (String) -> Boolean): String? =
         entries.firstOrNull { it.second == origin && exists(it.first) }?.first
+
+    /**
+     * Moves one private copy of [originalBytes] bytes: [copy] writes the new shared file and returns its URI,
+     * [sizeOf] reads that file's size back (null if it can't be read). The private file is deleted
+     * ([deleteOriginal]) only once the new file reads back with exactly the original's size; otherwise a
+     * new file that was written is removed ([discard]) and the private one stays for the next try.
+     * Returns the new file's URI, or null if the private copy was kept.
+     */
+    suspend fun moveCopy(
+        originalBytes: Long,
+        copy: suspend () -> String,
+        sizeOf: (String) -> Long?,
+        discard: (String) -> Unit,
+        deleteOriginal: () -> Unit,
+    ): String? {
+        val made = runCatching { copy() }.getOrNull() ?: return null
+        if (sizeOf(made) != originalBytes) { discard(made); return null }
+        deleteOriginal()
+        return made
+    }
 }
 
 /** Names and places of Folio's copies. */
