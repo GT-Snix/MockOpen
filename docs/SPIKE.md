@@ -353,3 +353,111 @@ git checkout main
 The script installs the spike build over Folio, runs D and B, pulls results and the device details into
 `tools/spike/phone-results/`, and reinstalls the normal build. On API 28 to 34 the `RenderParams` column
 is skipped (that API doesn't exist there).
+
+## G. Document scanning without ML (branch `spike/g-scan`, never merged)
+
+**Question.** Can Folio scan documents with classical image processing (no ML): find the page live in the
+camera preview, take the picture by itself once the page holds still, flatten it, and clean it up with
+the filters Original, Auto, B&W, Grayscale and Colour boost (each with shadow removal), within a 20 MB
+APK, fast enough for live preview? The finished scanner hands its pages to the existing `openImages`
+path.
+
+**Method.**
+
+- **Test photos.** 20 photos, 2 each of: white paper on a white desk, dark desk, cluttered desk, tilted
+  30°, shadow across the page, curled page, partial page, book page, receipt, finger over a corner.
+  **They are rendered, not real camera photos** (`tools/spike/scan_photos.py`): a document on a desk
+  texture with perspective, light falloff, drop shadow, blur, noise and JPEG, so the true corners are
+  known exactly. All 20 are 130 to 200 KB, over the 100 KB limit for tracked fixtures, so none is
+  committed; the script recreates them byte for byte (`truth.json` holds the true corners).
+- **Held-out set.** I tuned the detector on those 20, so I also made a second set of 20 with different
+  seeds (`scan_photos.py out 5000`), only scored after tuning. The held-out score is the honest one.
+- **Success** means the detected outline overlaps the true page by at least 90% (intersection over union,
+  both clipped to the frame, so a page cut off by the frame counts what is visible). For the book the
+  truth is the right-hand page; for the curled page it is the flat corners.
+- **Speed.** Detection on a 640×480 grey frame (what the live preview analyses), median of 10 runs per
+  photo, and on the full photo. Same C++ code on the Mac (`tools/spike/scan_harness.cpp`), the emulator
+  and the phone (`ScanBenchTest`, run with `am instrument`, installed with `adb install -r`).
+- **Size.** Release APKs split per CPU type, compared with Folio on `main` (9.92 MB).
+
+**OpenCV or pure Kotlin.** Full OpenCV from Maven (4.12.0) doesn't fit: its arm64 library alone is
+23.5 MB, plus 1.3 MB of libc++. A build with only core and imgproc does fit, so the spike uses it
+(`tools/spike/build_opencv.sh`, OpenCV 4.12.0, NDK r30):
+
+| CPU type | core + imgproc as shared libraries (+ libc++) | linked statically into the scanner (used here) |
+|---|---|---|
+| arm64-v8a | 7.74 MB | 3.09 MB |
+| armeabi-v7a | 4.59 MB | 1.72 MB |
+| x86_64 | 8.25 MB | 3.72 MB |
+| x86 | 7.21 MB | 3.07 MB |
+
+Static linking keeps only the OpenCV functions the scanner calls, and libc++ is linked in too
+(`c++_static`), so there is one library, `libfolioscan.so`.
+
+**How it works** (`app/src/main/cpp/scan.cpp`, about 300 lines).
+
+- *Detection*, on the frame scaled to 400 px: blur; edges at two strengths (from the frame's own gradient
+  level, and a faint level for white on white); candidate outlines from closed edge shapes, from the
+  bright paper region (Otsu), and from straight lines (Hough), each reduced to four corners. Among
+  outlines that are convex, have corner angles of 40 to 140°, and lie mostly on edges, the largest
+  wins (lines of text form neat rectangles too, but always inside the page). Outlines built from lines
+  must be on an edge along every side, so one stray line can't stretch the page. Sides on the frame
+  border don't count, but at least half the outline must be inside the frame.
+- *Auto-capture* (`AutoCapture.kt`, 6 JVM tests): fires once every corner has moved less than 1.5% of the
+  frame width per frame for 10 frames in a row; losing the page or a bigger move starts over; it fires
+  once until the page moves or is lost.
+- *Flattening*: perspective warp to the page's own size.
+- *Shadow removal*, used by every filter: each colour channel divided by its smoothed paper brightness
+  (dilate, then median blur on a 600 px copy).
+- *Filters*: Original (flattened, shadow removed, colours kept); Auto (plus a contrast stretch); B&W
+  (one Otsu threshold for the page, which keeps bold headings solid; a local threshold, tried first,
+  turned them into outlines); Grayscale (plus stretch); Colour boost (saturation ×1.6 plus stretch).
+- *Live screen* (`SpikeGActivity`, bare test screen, launcher "Scan spike"): CameraX preview, detection
+  on each frame's Y plane, the outline drawn over the preview, "Hold still n/10", auto-capture, the five
+  filters, and "Use this page", which sends the JPEG to `MainActivity` as `ACTION_SEND_MULTIPLE`, the
+  path that ends in `EditorVM.openImages`. `EditorVM` is unchanged.
+
+**Result.**
+
+| | Result |
+|---|---|
+| Size, per CPU type | **PASS.** Release APKs: arm64 13.82 MB, armeabi-v7a 12.46 MB, x86_64 14.50 MB, x86 13.82 MB (Folio on `main`: 9.92 MB). Of the added ~3.9 MB on arm64, 3.09 MB is the scanner with OpenCV and ~0.6 MB is CameraX code. A universal APK with all four is 22.62 MB, over 20 MB, so the scanner needs per-CPU delivery (an AAB). |
+| Speed | **PASS on the emulator** (arm64, API 36): median 6.0 ms per 640×480 frame (max 7.3), 4 to 6 ms per full photo; 5 ms on the Mac. The live screen showed 5 to 11 ms per frame including camera overhead. Flattening and filtering a full photo takes longer and runs once per page. **Phone: not run yet** (see below). |
+| Detection, tuning set | 16 of 20 (emulator, identical on the Mac). |
+| Detection, held-out set | **17 of 20.** |
+| Fails in | **book page** (4 of 4: it finds the whole two-page spread), **cluttered white desk** (2 of 4: a black phone across a faint page edge), **finger** (1 of 4: the thumb merged with the page). Every other situation passed in both sets: white desk, dark desk, tilt 30°, shadow, curled, partial, receipt. |
+| Auto-capture | Rule implemented and unit-tested. On the emulator the live loop runs and counts, but the simulated camera scene has no page and jitters, so a real capture with real paper is **not tested yet**. |
+| Filters | Shadow removal works: the shadow band across g10 is gone in every filter (grid below). B&W keeps text and headings solid; thin light table lines come out broken. The test pages have no colour, so Colour boost is unjudged. |
+
+Before and after, three photos (white desk, strong shadow, receipt), each filter:
+
+![Filters](spike-g/filters.jpg)
+
+Detection failures (truth green, detection red), tuning set and held-out set:
+
+![Failures, tuning set](spike-g/failures-tuning.jpg)
+![Failures, held-out set](spike-g/failures-heldout.jpg)
+
+**Licences** of everything the spike adds to the APK:
+
+| Part | Licence | Where |
+|---|---|---|
+| OpenCV 4.12.0, core and imgproc | Apache-2.0 | all CPU types |
+| carotene (NVIDIA's ARM acceleration for OpenCV) | BSD-3-Clause | arm64, armeabi-v7a |
+| KleidiCV 0.5.0 (Arm's acceleration for OpenCV) | Apache-2.0 | arm64 |
+| cpufeatures (Android Open Source Project) | Apache-2.0 | all CPU types |
+| LLVM libc++ (linked statically) | Apache-2.0 with LLVM exception | all CPU types |
+| CameraX 1.5.1 (core, camera2, lifecycle, view, video) | Apache-2.0 | Java code |
+| zlib | not bundled: OpenCV uses Android's own `libz.so` | |
+
+The BSD and Apache licences ask for their notices to ship with the app, so the real scanner needs an
+open-source licences screen.
+
+**What it means for Folio.** Classical scanning fits: about 3.9 MB per CPU type, a few milliseconds
+per frame, 17 of 20 on photos it wasn't tuned on. Two real gaps: book pages (it needs to find the spine
+and pick one page) and dark objects across a faint page edge. The verdict on speed and live
+auto-capture waits for the phone run, and the detection rate needs real camera photos: rendered photos
+are cleaner than real ones (no motion blur, no glare, no lens distortion), so real photos will score
+lower.
+
+**Not done here, as agreed:** the real scanner screen, and any change to `EditorVM`.

@@ -10,12 +10,30 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.folio"
+        // Spike G installs next to Folio, never over it, so the user's Folio and its data are untouched.
+        applicationId = "app.folio.spikeg"
         minSdk = 28
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86") }
+        externalNativeBuild {
+            cmake {
+                // OpenCV core + imgproc, static, from tools/spike/build_opencv.sh
+                arguments += listOf("-DOPENCV_ROOT=${rootDir}/third_party/opencv", "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release")
+            }
+        }
+    }
+    ndkVersion = "30.0.16248370"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
+        }
     }
 
     buildTypes {
@@ -44,6 +62,9 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("androidx.camera:camera-camera2:1.5.1")
+    implementation("androidx.camera:camera-lifecycle:1.5.1")
+    implementation("androidx.camera:camera-view:1.5.1")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

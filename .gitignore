@@ -12,3 +12,8 @@ package-lock.json
 testdata/big200.pdf
 testdata/.bin/
 testdata/runs/
+
+# spike G: OpenCV builds (tools/spike/build_opencv.sh)
+third_party/opencv/
+app/src/androidTest/assets/scan/
+app/.cxx/
