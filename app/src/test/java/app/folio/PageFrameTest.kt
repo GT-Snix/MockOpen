@@ -37,6 +37,15 @@ class PageFrameTest {
         assertEquals(90, PageFrame.normalize(-630))
     }
 
+    @Test fun combineAddsAndNormalises() {
+        assertEquals(180, PageFrame.combine(90, 90))
+        assertEquals(0, PageFrame.combine(270, 90))
+        assertEquals(270, PageFrame.combine(0, -90))
+        assertEquals(90, PageFrame.combine(450, 0))
+        assertEquals(0, PageFrame.combine(-90, 450))
+        for (a in rotations) for (b in rotations) assertEquals(PageFrame(1.0, 1.0, a + b).builtIn, PageFrame.combine(a, b))
+    }
+
     @Test fun framesNormaliseBothRotations() {
         val f = PageFrame(612.0, 792.0, builtIn = -90, applied = 450)
         assertEquals(270, f.builtIn)

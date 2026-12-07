@@ -95,6 +95,10 @@ class PageFrame(val width: Double, val height: Double, builtIn: Int = 0, applied
         /** Any multiple of 90 (including -90 or 450) to 0, 90, 180 or 270. */
         fun normalize(deg: Int): Int = ((deg % 360) + 360) % 360
 
+        /** Rotation [a] followed by rotation [b], normalised: a page's applied rotation after another turn,
+         *  or the rotation to save (built-in followed by applied). */
+        fun combine(a: Int, b: Int): Int = normalize(a + b)
+
         /** True for 90 and 270 after normalising: width and height trade places. */
         fun quarter(deg: Int): Boolean = normalize(deg) % 180 != 0
 
