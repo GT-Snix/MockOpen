@@ -461,3 +461,73 @@ are cleaner than real ones (no motion blur, no glare, no lens distortion), so re
 lower.
 
 **Not done here, as agreed:** the real scanner screen, and any change to `EditorVM`.
+
+### G on the phone and on real photos (8 Dec 2026): FAIL
+
+**Verdict: FAIL.** The PASS rule needed all four; none is met.
+
+| Criterion | Needed | Measured | |
+|---|---|---|---|
+| Real photos with correct corners | at least 14 of 20 | **10 of 20** (10 wrong corners, 0 missed) | FAIL |
+| Phone, median ms per frame | under 30 | **33 ms** live (the screen's median over the last 200 camera frames, with the camera running); the benchmark run is still to do | FAIL |
+| Auto-capture on real paper | within 3 s | **about 3.3 s** after the outline settled on the page, 4.3 s after the page came into view; the photo then took 1.5 s more to appear | FAIL (just) |
+| Corner-drag fixes every miss | every miss | 9 of the 10 misses can be fixed by dragging; one can't (see below). Not yet tried by hand on the phone | FAIL |
+
+**Real photos.** 20 photos taken with the phone's camera (Xiaomi, 3072×4096) of printed A4 sheets with
+handwriting, on a dark patterned desk, often several sheets stacked or overlapping. Detection ran with
+the code exactly as tuned on the rendered photos; nothing was changed for these. There is no exact truth for
+real photos, so each outline was judged by eye: *correct* means it follows the page's edges, or the frame's
+edge where the page runs off the photo. The photos and overlays stay on the Mac in
+`testdata/real-scans/` (git-ignored); they are not in the repo because the pages show a student's name and ID.
+
+| Photo | Result | What went wrong | Dragging fixes it |
+|---|---|---|---|
+| 013633 | correct | | |
+| 013636 | correct | | |
+| 013639 | wrong corners | motion-blurred, a hand over most of it, the page mostly out of the frame; the outline is in the desk | **no**: nothing readable to outline; needs a retake |
+| 013645 | correct | | |
+| 013647 | correct | | |
+| 013757 | correct | | |
+| 013804 | wrong corners | page runs off the top; outline starts below the heading, at a grey box | yes |
+| 013811 | wrong corners | page runs off top and bottom; heading and last line cut | yes |
+| 013819 | correct | | |
+| 013823 | wrong corners | top edge on a row of boxes, page top above it | yes |
+| 013831 | wrong corners | bottom edge cuts through the text; page runs off the bottom left | yes, though the visible page has five sides there, so one corner sits on the frame edge |
+| 013833 | correct | | |
+| 013843 | correct | | |
+| 013845 | wrong corners | page runs off the bottom; outline stops above the last lines | yes |
+| 013850 | wrong corners | crooked outline joining the page and the sheet beside it | yes |
+| 013852 | correct | | |
+| 013858 | wrong corners | page runs off top and bottom; outline is a band in the middle | yes |
+| 013900 | correct | | |
+| 013908 | wrong corners | same: a band in the middle | yes |
+| 013909 | wrong corners | page runs off the bottom; outline stops at a box edge | yes |
+
+**Why it fails on real photos.** Nine of the ten misses are one pattern: the page runs off the top or
+bottom of the photo, which people do when they fill the frame with a page. The detector doesn't count
+outline sides lying on the frame edge, and wants half of the outline inside the frame, so the real page
+loses to a smaller rectangle inside it: a shaded box, a row of boxes, a band between text blocks. The
+rendered test set had partial pages, but only cut on one side, so this never showed. The live test
+had the same flaw: the page that auto-captured included a strip of desk on its right, along the frame edge.
+
+**Live test** (screen recorded on the phone, 65 s): the outline appears on a page, and on other things
+too (a laptop screen, a cable); on the first page it spilled onto the desk and jumped from frame to frame,
+so the hold-still count kept falling back to 0. On the second page the outline held, the count reset at
+0 to 2 of 10 for about 3 s while the phone was hand-held, then reached 10 and captured. The capture
+screen showed 189 ms to flatten and filter the 2448×3264 photo. Filters, then "Use this page", opened the
+page as a one-page PDF in the editor (the openImages path works). Small bug: the counter showed "11/10"
+while the photo was being taken.
+
+**What to change before trying again:**
+
+1. *Pages that fill the frame:* count outline sides that lie on the frame edge when the bright paper region
+   touches that edge, and prefer the paper-region outline over smaller boxes found inside it. Test it on
+   a *new* set of real photos (these 20 have now been seen, so they are no longer a fair test).
+2. *Speed:* run detection at 320 px instead of 400, or on every second frame; 33 ms live is over budget
+   on this phone, and the frame time varies from 18 to 51 ms.
+3. *Auto-capture:* smooth the corners over the last few frames before comparing, or compare against the
+   start of the still period instead of frame to frame; 1.5% per frame is too tight for a hand-held phone
+   at 30 frames a second with a slightly jittery outline. Take the picture with low latency instead of
+   maximum quality (1.5 s from firing to the photo now).
+4. *Retake hint:* detect a blurred frame (013639) and ask for a retake instead of offering corners.
+5. *Corner-drag:* try it by hand on the phone; it isn't tested on a device yet.
