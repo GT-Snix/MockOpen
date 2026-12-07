@@ -14,6 +14,7 @@ import android.graphics.Path
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
@@ -47,6 +48,8 @@ class SpikeGActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var result: LinearLayout
     private lateinit var shown: ImageView
+    private lateinit var editor: CornerEditor
+    private lateinit var editBar: LinearLayout
     private val analysis = Executors.newSingleThreadExecutor()
     private val auto = AutoCapture()
     private var capture: ImageCapture? = null
@@ -68,11 +71,19 @@ class SpikeGActivity : ComponentActivity() {
         ScanNative.Filter.entries.forEach { f -> filters.addView(Button(this).apply { text = f.label; textSize = 11f; setOnClickListener { filter = f; render() } }, LinearLayout.LayoutParams(0, -2, 1f)) }
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(Button(this).apply { text = "Retake"; setOnClickListener { retake() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(Button(this).apply { text = "Corners"; setOnClickListener { editCorners() } }, LinearLayout.LayoutParams(0, -2, 1f))
         actions.addView(Button(this).apply { text = "Use this page"; setOnClickListener { handOff() } }, LinearLayout.LayoutParams(0, -2, 1f))
         result.addView(shown, LinearLayout.LayoutParams(-1, 0, 1f))
         result.addView(filters)
         result.addView(actions)
-        root.addView(preview); root.addView(overlay); root.addView(status, FrameLayout.LayoutParams(-1, -2)); root.addView(result)
+        editor = CornerEditor(this)
+        editBar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setBackgroundColor(Color.BLACK) }
+        val editActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        editActions.addView(Button(this).apply { text = "Reset"; setOnClickListener { editor.reset() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        editActions.addView(Button(this).apply { text = "Done"; setOnClickListener { doneEditing() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        editBar.addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
+        editBar.addView(editActions)
+        root.addView(preview); root.addView(overlay); root.addView(result); root.addView(editBar); root.addView(status, FrameLayout.LayoutParams(-1, -2))
         setContentView(root)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) start()
         else requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
@@ -140,8 +151,9 @@ class SpikeGActivity : ComponentActivity() {
                 val src = bmp.copy(Bitmap.Config.ARGB_8888, false)
                 val c = ScanNative.detectBitmap(src)
                 runOnUiThread {
-                    if (c == null) { status.text = "Lost the page in the full photo; try again"; retake(); return@runOnUiThread }
-                    page = src; corners = c
+                    page = src
+                    if (c == null) { corners = CornerDrag.default(src.width, src.height); status.text = "No page found in the full photo: drag the corners"; editCorners(); return@runOnUiThread }
+                    corners = c
                     result.visibility = View.VISIBLE
                     render()
                 }
@@ -159,7 +171,21 @@ class SpikeGActivity : ComponentActivity() {
 
     private fun median(): Long = synchronized(frameMs) { frameMs.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] } }
 
-    private fun retake() { result.visibility = View.GONE; page = null; corners = null; auto.reset(); capturing = false }
+    private fun retake() { result.visibility = View.GONE; editBar.visibility = View.GONE; page = null; corners = null; auto.reset(); capturing = false }
+
+    /** The "drag the corners" mode: the whole photo with the outline, 4 corner and 4 side handles. */
+    private fun editCorners() {
+        val p = page ?: return; val c = corners ?: CornerDrag.default(p.width, p.height)
+        editor.set(p, c)
+        editBar.visibility = View.VISIBLE
+    }
+
+    private fun doneEditing() {
+        corners = editor.corners
+        editBar.visibility = View.GONE
+        result.visibility = View.VISIBLE
+        render()
+    }
 
     /** The flattened page as a JPEG in cache, sent to Folio's images-to-PDF path. */
     private fun handOff() {
@@ -179,6 +205,60 @@ class SpikeGActivity : ComponentActivity() {
     }
 
     override fun onDestroy() { super.onDestroy(); analysis.shutdown() }
+
+    /** Shows the captured photo (fit inside the view) and lets the user drag the 8 handles (rules in CornerDrag). */
+    private class CornerEditor(ctx: Context) : View(ctx) {
+        private var photo: Bitmap? = null
+        private var start = FloatArray(8)
+        var corners = FloatArray(8); private set
+        private var handle = -1
+        private var lastX = 0f; private var lastY = 0f
+        private var s = 1f; private var ox = 0f; private var oy = 0f
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD4F25A.toInt(); strokeWidth = 6f; style = Paint.Style.STROKE }
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD4F25A.toInt() }
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; strokeWidth = 4f; style = Paint.Style.STROKE }
+
+        fun set(p: Bitmap, c: FloatArray) { photo = p; start = c.copyOf(); corners = c.copyOf(); invalidate() }
+        fun reset() { corners = start.copyOf(); invalidate() }
+
+        override fun onDraw(canvas: Canvas) {
+            val p = photo ?: return
+            s = minOf(width.toFloat() / p.width, height.toFloat() / p.height)
+            ox = (width - p.width * s) / 2; oy = (height - p.height * s) / 2
+            canvas.save(); canvas.translate(ox, oy); canvas.scale(s, s); canvas.drawBitmap(p, 0f, 0f, null); canvas.restore()
+            val path = Path()
+            for (i in 0 until 4) { val x = ox + corners[2 * i] * s; val y = oy + corners[2 * i + 1] * s; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+            path.close()
+            canvas.drawPath(path, line)
+            val hs = CornerDrag.handles(corners)
+            for (h in 0 until 8) {
+                val x = ox + hs[2 * h] * s; val y = oy + hs[2 * h + 1] * s
+                val r = if (h < 4) 26f else 18f
+                canvas.drawCircle(x, y, r, dot); canvas.drawCircle(x, y, r, ring)
+            }
+        }
+
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            val p = photo ?: return false
+            val px = (e.x - ox) / s; val py = (e.y - oy) / s
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    handle = CornerDrag.nearest(corners, px, py, 56f / s) // about 56 screen px to grab a handle
+                    lastX = px; lastY = py
+                    return handle >= 0
+                }
+                MotionEvent.ACTION_MOVE -> if (handle >= 0) {
+                    corners = CornerDrag.drag(corners, handle, px - lastX, py - lastY, p.width, p.height)
+                    lastX = px; lastY = py
+                    invalidate()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { handle = -1; performClick() }
+            }
+            return true
+        }
+
+        override fun performClick(): Boolean = super.performClick()
+    }
 
     /** Draws the detected page's outline and corners over the preview (FILL_CENTER mapping). */
     private class Overlay(ctx: Context) : View(ctx) {

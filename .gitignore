@@ -17,3 +17,4 @@ testdata/runs/
 third_party/opencv/
 app/src/androidTest/assets/scan/
 app/.cxx/
+testdata/real-scans/
