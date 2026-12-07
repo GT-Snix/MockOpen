@@ -114,7 +114,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     // ---------- page operations ----------
 
     fun rotate(keys: Set<Long>, delta: Int) =
-        edit(pages.map { if (it.key in keys) it.copy(rot = PageFrame.normalize(it.rot + delta)) else it })
+        edit(pages.map { if (it.key in keys) it.copy(rot = PageFrame.combine(it.rot, delta)) else it })
 
     fun deletePages(keys: Set<Long>) {
         val left = pages.filterNot { it.key in keys }

@@ -29,6 +29,21 @@ its own list of expected differences (see `docs/KNOWN_ISSUES.md`).
   `files/recents`). Made after the `pre-refactor` tag; the baseline check still passed on it (all five
   files PASS, open-to-first-page median 410 ms against 394 ms).
 
+## Rotation outside PageFrame after step (b)
+
+`grep` for `rot`, `rotation`, `Rotate`, `% 360`, `% 180`, `cos(`, `sin(`, `toRadians`, `rotate(` over the
+app (spike files excluded) finds no rotation arithmetic outside `PageFrame.kt`. What it still lists, on
+purpose:
+
+- `PageView.kt` `rotate(rot.toFloat(), …)`: the canvas is turned by the applied rotation that
+  `PageFrame` reports (`frame.applied`). A drawing call, no arithmetic.
+- `PageView.kt` `nc.rotate(-a.rot.toFloat(), …)`: draws a text mark turned back by its stored placement
+  rotation, the screen-side twin of `PageFrame.upright`. A drawing call, no arithmetic.
+- `PdfOps.kt` `Matrix.getRotateInstance(Math.toRadians(frame.userTextAngle(…)))`: builds pdfbox's text
+  matrix from the angle `PageFrame` computes. Degrees to radians for the library, no rotation logic.
+- `TextNote.rot`, `PageRef.rot`, the `±90` deltas of the organizer's buttons and comments: stored values
+  and inputs, not maths.
+
 ## Step results
 
 | Step | Commit | Baseline | Open to first page (median of 5) | PSS after open / at page 200 |
