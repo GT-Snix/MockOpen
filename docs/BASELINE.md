@@ -81,7 +81,13 @@ On a failure it writes a side-by-side image (baseline, new, differences in red) 
 `failures/` folder.
 
 Two captures of the same APK differ by at most 0.006% of pixels (largest patch 130 px, on the screen
-image), well inside the limits. Saved PDFs are never byte-identical between runs, because the PDF library
+image), well inside the limits.
+
+**Known flake (found in step (b)):** the signature on `rotated-marks` can land a few pixels off between
+runs, because the signature's size comes from the box around strokes the signature pad samples from touch
+events. Patches of up to 187 px are normal; once a run showed 490 px (0.036% of pixels) and failed the
+400 px limit on `rotated-marks-screen.png` only. Two recaptures of the same APK passed. A FAIL that is
+only the signature strokes on that screen image is rerun before it counts; any other FAIL counts at once. Saved PDFs are never byte-identical between runs, because the PDF library
 writes a new document ID each time, which is why structure is compared instead of bytes.
 
 ## Timing

@@ -163,8 +163,8 @@ fun Organizer(vm: EditorVM) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         // Fit landscape and portrait pages into the same cell.
-                        val odd = p.rot % 180 != 0
-                        val aspect = if (odd) p.w / p.h else p.h / p.w
+                        val shown = PageFrame(p.w.toDouble(), p.h.toDouble(), applied = p.rot)
+                        val aspect = (shown.shownHeight / shown.shownWidth).toFloat()
                         val w = if (aspect > 1.42f) cellPx * 1.42f / aspect else cellPx
                         Box(contentAlignment = Alignment.TopEnd) {
                             PageView(page = p, source = vm.sources[p.sourceId], displayWidthPx = w)
