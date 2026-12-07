@@ -65,7 +65,7 @@ object PdfOps {
                 val sp = src.getPage(p.index)
                 val np = outDoc.importPage(sp)
                 val orig = PageFrame.normalize(sp.rotation)
-                np.rotation = PageFrame.normalize(orig + p.rot)
+                np.rotation = PageFrame.combine(orig, p.rot)
                 if (p.annots.isNotEmpty()) {
                     if (font == null && p.annots.any { it is TextNote }) font = loadFont(outDoc)
                     drawAnnots(outDoc, np, sp.cropBox, orig, p.annots, font)
