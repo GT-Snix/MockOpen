@@ -114,7 +114,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     // ---------- page operations ----------
 
     fun rotate(keys: Set<Long>, delta: Int) =
-        edit(pages.map { if (it.key in keys) it.copy(rot = ((it.rot + delta) % 360 + 360) % 360) else it })
+        edit(pages.map { if (it.key in keys) it.copy(rot = PageFrame.normalize(it.rot + delta)) else it })
 
     fun deletePages(keys: Set<Long>) {
         val left = pages.filterNot { it.key in keys }
@@ -348,8 +348,9 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     fun insertBlank(at: Int) = work("Adding page") {
         val like = pages.getOrNull((at - 1).coerceAtLeast(0))
-        val w = like?.let { if (it.rot % 180 == 0) it.w else it.h } ?: 595f
-        val h = like?.let { if (it.rot % 180 == 0) it.h else it.w } ?: 842f
+        val shown = like?.let { PageFrame(it.w.toDouble(), it.h.toDouble(), applied = it.rot) }
+        val w = shown?.shownWidth?.toFloat() ?: 595f
+        val h = shown?.shownHeight?.toFloat() ?: 842f
         insertAt(at, makeSource("blank") { PdfOps.blankPdf(it, w, h) }.refs(), "blank page")
     }
 
