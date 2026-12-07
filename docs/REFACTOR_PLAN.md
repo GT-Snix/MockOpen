@@ -25,6 +25,8 @@ its own list of expected differences (see `docs/KNOWN_ISSUES.md`).
 
 ## Commits after the tag that are not refactor steps
 
+- `df50b7a`: bug fix, search highlights on pages with a built-in rotation (after step (b), using
+  `PageFrame`). Baseline 5 of 5 PASS; tested against Android's `searchText` (`SearchBoxTest`).
 - `79c98bf`: bug fix, files opened from other apps now reopen from Recent (private copies in
   `files/recents`). Made after the `pre-refactor` tag; the baseline check still passed on it (all five
   files PASS, open-to-first-page median 410 ms against 394 ms).
@@ -51,6 +53,7 @@ purpose:
 | tag `pre-refactor` | b665a92 | reference | 394 ms | 96,667 / 143,035 KB |
 | Recent fix (not a step) | 79c98bf | 5 of 5 PASS | 410 ms | 97,266 / 129,316 KB |
 | (a) declutter, bitmap cache no longer global | see git log | 5 of 5 PASS | 434 ms | 97,163 / 143,973 KB |
+| (b) PageFrame, all call sites moved | 1f4a0f3 | 5 of 5 PASS after every commit (one signature flake on `Organizer.kt`, see `docs/BASELINE.md`) | 390 ms (runs 493, 390, 378, 391, 365) | 97,143 / 150,643 KB |
 
 Timing resolution is about 100 ms (one screen grab), so differences below that are noise. Step (a) also
 checked double-tap zoom against the tag's build (same screen, 0.009% of pixels differ); pinch zoom shares
