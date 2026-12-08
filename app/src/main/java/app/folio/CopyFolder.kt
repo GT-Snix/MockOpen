@@ -21,12 +21,12 @@ import java.io.OutputStream
  * On Android 9 writing there needs a storage permission MockOpen doesn't ask for, so copies stay private
  * inside the app (filesDir/recents), as before.
  */
-class FolioFiles(private val ctx: Context) {
+class CopyFolder(private val ctx: Context) {
     /** One copy: [location] is the folder as the user sees it, e.g. "Documents/MockOpen". */
     data class Entry(val uri: Uri, val name: String, val bytes: Long, val modified: Long, val location: String)
 
     val shared = Build.VERSION.SDK_INT >= 29
-    val location = if (shared) FolioNames.SHARED_FOLDER else FolioNames.PRIVATE_FOLDER
+    val location = if (shared) CopyNames.SHARED_FOLDER else CopyNames.PRIVATE_FOLDER
     private val privateDir = File(ctx.filesDir, "recents").apply { mkdirs() }
     private val collection: Uri
         get() = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -40,7 +40,7 @@ class FolioFiles(private val ctx: Context) {
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.RELATIVE_PATH,
         )
-        val folders = FolioNames.COPY_FOLDERS
+        val folders = CopyNames.COPY_FOLDERS
         ctx.contentResolver.query(
             collection, cols,
             folders.joinToString(" OR ") { "${MediaStore.MediaColumns.RELATIVE_PATH}=?" }, folders.toTypedArray(),
@@ -50,7 +50,7 @@ class FolioFiles(private val ctx: Context) {
                 while (c.moveToNext()) add(
                     Entry(
                         ContentUris.withAppendedId(collection, c.getLong(0)), c.getString(1), c.getLong(2), c.getLong(3) * 1000,
-                        FolioNames.folderOf(c.getString(4)) ?: location,
+                        CopyNames.folderOf(c.getString(4)) ?: location,
                     ),
                 )
             }
@@ -65,7 +65,7 @@ class FolioFiles(private val ctx: Context) {
         "file" -> location.takeIf { File(uri.path ?: "").parentFile == privateDir }
         "content" -> if (!shared || uri.authority != MediaStore.AUTHORITY) null else runCatching {
             ctx.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)?.use { c ->
-                if (c.moveToFirst()) FolioNames.folderOf(c.getString(0)) else null
+                if (c.moveToFirst()) CopyNames.folderOf(c.getString(0)) else null
             }
         }.getOrNull()
         else -> null
@@ -91,10 +91,10 @@ class FolioFiles(private val ctx: Context) {
      * file is removed and the exception passes on. Returns the new file's URI.
      */
     suspend fun create(title: String, write: suspend (OutputStream) -> Unit): Uri {
-        val name = FolioNames.copyName(title)
+        val name = CopyNames.copyName(title)
         if (!shared) {
             val taken = privateDir.list().orEmpty().toSet()
-            val f = File(privateDir, FolioNames.unique(name, taken))
+            val f = File(privateDir, CopyNames.unique(name, taken))
             try {
                 f.outputStream().use { write(it) }
             } catch (e: Throwable) {
@@ -106,11 +106,11 @@ class FolioFiles(private val ctx: Context) {
         val uri = cr.insert(collection, ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, FolioNames.RELATIVE_PATH)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, CopyNames.RELATIVE_PATH)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }) ?: throw IOException("Couldn't create a file in ${FolioNames.SHARED_FOLDER}")
+        }) ?: throw IOException("Couldn't create a file in ${CopyNames.SHARED_FOLDER}")
         try {
-            (cr.openOutputStream(uri, "w") ?: throw IOException("Couldn't write to ${FolioNames.SHARED_FOLDER}")).use { write(it) }
+            (cr.openOutputStream(uri, "w") ?: throw IOException("Couldn't write to ${CopyNames.SHARED_FOLDER}")).use { write(it) }
             cr.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         } catch (e: Throwable) {
             runCatching { cr.delete(uri, null, null) }

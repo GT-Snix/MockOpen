@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -28,6 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class EditorVM(app: Application) : AndroidViewModel(app) {
     private val ctx: Context get() = getApplication()
     private val prefs = app.getSharedPreferences("folio", Context.MODE_PRIVATE)
+    /** Recent, MockOpen's copies, and reading and writing files by URI. */
+    val library = Library(app)
 
     val sources = ConcurrentHashMap<Int, PdfSource>()
     private val bitmaps = BitmapCache()
@@ -43,11 +44,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     var organizing by mutableStateOf(false)
     var pendingOpen by mutableStateOf<OpenRequest?>(null)
     /** A Recent entry MockOpen can no longer read; the UI offers to pick the file again. */
-    var lostRecent by mutableStateOf<Recent?>(null)
-    var recents by mutableStateOf(loadRecents()); private set
-    /** MockOpen's own copies of files opened from other apps, for Home's "MockOpen files" list. */
-    val files = FolioFiles(app)
-    var folioFiles by mutableStateOf<List<FolioFiles.Entry>>(emptyList()); private set
+    var lostRecent by mutableStateOf<Library.Recent?>(null)
     var signature by mutableStateOf(loadSignature()); private set
 
     private val undoStack = ArrayDeque<List<PageRef>>()
@@ -140,12 +137,6 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     // ---------- opening ----------
 
-    private fun displayName(uri: Uri): String = runCatching {
-        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document.pdf"
-
     private fun newSource(f: File, name: String): PdfSource {
         val id = f.nameWithoutExtension.toInt()
         val s = try {
@@ -160,111 +151,32 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         return s
     }
 
-    private class NoAccess : IOException("MockOpen wasn't allowed to read that file. Try opening it from MockOpen instead.")
-
-    private fun openInput(uri: Uri) = try {
-        ctx.contentResolver.openInputStream(uri)
-    } catch (e: SecurityException) {
-        null
-    } catch (e: IOException) {
-        null
-    } ?: throw NoAccess()
-
-    private suspend fun importUri(uri: Uri, title: String = displayName(uri)): PdfSource = withContext(Dispatchers.IO) {
+    private suspend fun importUri(uri: Uri, title: String = library.displayName(uri)): PdfSource = withContext(Dispatchers.IO) {
         val f = File(srcDir, "${nextSrc.getAndIncrement()}.pdf")
-        openInput(uri).use { i -> f.outputStream().use { i.copyTo(it) } }
+        library.fetch(uri, f)
         newSource(f, title)
     }
 
-    // ---------- MockOpen's copies of files it can't keep access to ----------
-    // Files shared or opened from other apps come with a grant that ends with MockOpen's process, and some
-    // picker files can't be kept either. Those are copied into Documents/MockOpen (FolioFiles) so they
-    // reopen from Recent and from Home's "MockOpen files"; Save writes to the copy. MockOpen never deletes a
-    // copy unless the user does.
+    // ---------- MockOpen's copies (kept by Library) ----------
 
     init {
-        viewModelScope.launch { movePrivateCopies(); refreshFiles() }
+        viewModelScope.launch { library.movePrivateCopies(); library.refreshCopies() }
     }
 
     /** Reloads Home's "MockOpen files" list (the user may have deleted or renamed files in the Files app). */
     fun refreshFiles() {
-        viewModelScope.launch { folioFiles = withContext(Dispatchers.IO) { files.list() } }
-    }
-
-    /**
-     * Copies kept privately by earlier versions (filesDir/recents) move to Documents/MockOpen, keeping their
-     * Recent entry. Only on Android 10+, where copies are shared.
-     */
-    private suspend fun movePrivateCopies() {
-        if (!files.shared) return
-        val old = File(ctx.filesDir, "recents")
-        val moved = HashMap<String, String>()
-        withContext(Dispatchers.IO) {
-            for (r in recents) {
-                val u = Uri.parse(r.uri)
-                val f = File(u.path ?: continue)
-                if (u.scheme != "file" || f.parentFile != old || !f.isFile) continue
-                RecentCopies.moveCopy(
-                    originalBytes = f.length(),
-                    copy = { files.create(r.name) { o -> f.inputStream().use { it.copyTo(o) } }.toString() },
-                    sizeOf = { files.size(Uri.parse(it)) },
-                    discard = { files.delete(Uri.parse(it)) },
-                    deleteOriginal = { f.delete() },
-                )?.let { moved[r.uri] = it }
-            }
-        }
-        if (moved.isNotEmpty()) saveRecents(recents.map { r -> moved[r.uri]?.let { r.copy(uri = it) } ?: r })
-    }
-
-    /** Copies [uri] into a new MockOpen file, showing progress. Throws a readable IOException on a full disk. */
-    private suspend fun copyIn(uri: Uri, title: String): Uri = withContext(Dispatchers.IO) {
-        val total = runCatching {
-            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
-            }
-        }.getOrNull()
-        val full = IOException("There isn't enough free storage to open $title. Free up some space and try again.")
-        if (total != null && files.freeSpace() < total + (8L shl 20)) throw full
-        try {
-            files.create(title) { o ->
-                openInput(uri).use { i ->
-                    val buf = ByteArray(256 shl 10)
-                    var done = 0L
-                    var shown = -1
-                    while (true) {
-                        val n = i.read(buf)
-                        if (n < 0) break
-                        o.write(buf, 0, n)
-                        done += n
-                        val pct = if (total != null && total > 0) (done * 100 / total).toInt().coerceAtMost(100) else -1
-                        if (pct / 5 != shown / 5) {
-                            shown = pct
-                            withContext(Dispatchers.Main) { busy = if (pct >= 0) "Copying $pct%" else "Copying" }
-                        }
-                    }
-                }
-            }
-        } catch (e: IOException) {
-            if (e is NoAccess) throw e
-            val noSpace = (e.message ?: "").contains("ENOSPC") || (e.message ?: "").contains("No space left", true)
-            throw if (noSpace || files.freeSpace() < (1L shl 20)) full else IOException("Couldn't read $title")
-        }
+        viewModelScope.launch { library.refreshCopies() }
     }
 
     /** Opens one of Home's "MockOpen files". */
-    fun openFile(e: FolioFiles.Entry) =
-        openRecent(recents.firstOrNull { it.uri == e.uri.toString() } ?: Recent(e.uri.toString(), e.name))
+    fun openFile(e: CopyFolder.Entry) = openRecent(library.recentFor(e))
 
     /** Deletes one of MockOpen's files for good, and its Recent entry. Not the open document. */
-    fun deleteFile(e: FolioFiles.Entry) {
+    fun deleteFile(e: CopyFolder.Entry) {
         if (isOpen && docUri == e.uri) return say("Close ${e.name} before deleting it")
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) { files.delete(e.uri) }
-            if (ok) {
-                saveRecents(recents.filter { it.uri != e.uri.toString() })
-                say("Deleted ${e.name}")
-            } else say("Couldn't delete ${e.name}")
-            refreshFiles()
+            if (library.deleteCopy(e)) say("Deleted ${e.name}") else say("Couldn't delete ${e.name}")
+            library.refreshCopies()
         }
     }
 
@@ -291,11 +203,11 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         resetHistory()
     }
 
-    data class OpenRequest(val uri: Uri, val from: OpenFrom, val recent: Recent? = null)
+    data class OpenRequest(val uri: Uri, val from: OpenFrom, val recent: Library.Recent? = null)
 
     fun requestOpen(uri: Uri, from: OpenFrom) = requestOpen(OpenRequest(uri, from))
 
-    fun openRecent(r: Recent) = requestOpen(OpenRequest(Uri.parse(r.uri), OpenFrom.Recent, r))
+    fun openRecent(r: Library.Recent) = requestOpen(OpenRequest(Uri.parse(r.uri), OpenFrom.Recent, r))
 
     private fun requestOpen(req: OpenRequest) {
         if (isOpen && dirty) pendingOpen = req else open(req)
@@ -303,44 +215,23 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     fun open(req: OpenRequest) = work("Opening") {
         pendingOpen = null
-        val uri = req.uri
-        val title: String
-        val target: Uri
-        var origin: String? = null
-        when {
-            req.from == OpenFrom.Recent -> {
-                title = req.recent?.name ?: displayName(uri)
-                target = uri
-            }
-            !RecentCopies.needsCopy(req.from) { keepPermission(uri) } -> {
-                title = displayName(uri)
-                target = uri
-            }
-            else -> {
-                origin = uri.toString()
-                val had = withContext(Dispatchers.IO) {
-                    RecentCopies.existingCopy(origin, recents.map { it.uri to it.origin }) { files.exists(Uri.parse(it)) }
-                }
-                target = had?.let { Uri.parse(it) } ?: copyIn(uri, displayName(uri))
-                title = displayName(target)
-                busy = "Opening"
-            }
-        }
+        val file = library.resolve(req.uri, req.from, req.recent) { busy = it }
+        if (file.origin != null) busy = "Opening"
         val src = try {
-            importUri(target, title)
-        } catch (e: NoAccess) {
+            importUri(file.target, file.title)
+        } catch (e: Library.NoAccess) {
             if (req.from == OpenFrom.Recent && req.recent != null) { lostRecent = req.recent; return@work }
             throw e
         }
-        startDoc(src, title, target, unsaved = false)
-        remember(target, title, origin)
+        startDoc(src, file.title, file.target, unsaved = false)
+        library.remember(file.target, file.title, file.origin)
         refreshFiles()
     }
 
     /** The user picked a file again for a Recent entry MockOpen lost access to: the new file replaces it. */
-    fun replaceLost(old: Recent, uri: Uri) {
+    fun replaceLost(old: Library.Recent, uri: Uri) {
         lostRecent = null
-        forget(old)
+        library.forget(old)
         open(OpenRequest(uri, OpenFrom.Picker))
     }
 
@@ -362,7 +253,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         pages = emptyList(); docUri = null; dirty = false; hits = emptyList()
         organizing = false; pendingOpen = null
         resetHistory()
-        recents = loadRecents()
+        library.reloadRecents()
     }
 
     // ---------- inserting ----------
@@ -399,39 +290,29 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         PdfOps.export(sources, list, file)
     }
 
-    private suspend fun copyTo(file: File, uri: Uri) = withContext(Dispatchers.IO) {
-        val out = runCatching { ctx.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
-            ?: ctx.contentResolver.openOutputStream(uri, "w")
-            ?: throw IOException("Couldn't write there")
-        out.use { o -> file.inputStream().use { it.copyTo(o) } }
-    }
-
     /** Saves over the original. Calls [needSaveAs] if there is no original or it can't be written. */
     fun save(needSaveAs: () -> Unit) {
         val uri = docUri ?: return needSaveAs()
         work("Saving") {
             val f = File(ctx.cacheDir, "out/save.pdf")
             exportTo(f)
-            try {
-                copyTo(f, uri)
+            if (library.replace(f, uri)) {
                 dirty = false
                 say("Saved")
                 refreshFiles()
-            } catch (e: Exception) {
-                needSaveAs()
-            }
+            } else needSaveAs()
         }
     }
 
     fun saveAs(uri: Uri) = work("Saving") {
         val f = File(ctx.cacheDir, "out/save.pdf")
         exportTo(f)
-        copyTo(f, uri)
+        library.writeTo(f, uri)
         docUri = uri
-        name = displayName(uri)
+        name = library.displayName(uri)
         dirty = false
-        keepPermission(uri)
-        remember(uri, name)
+        library.keepPermission(uri)
+        library.remember(uri, name)
         refreshFiles()
         say("Saved as $name")
     }
@@ -439,7 +320,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     fun exportPages(keys: Set<Long>, uri: Uri) = work("Exporting") {
         val f = File(ctx.cacheDir, "out/extract.pdf")
         exportTo(f, pages.filter { it.key in keys })
-        copyTo(f, uri)
+        library.writeTo(f, uri)
         say("Exported ${plural(keys.size, "page")}")
     }
 
@@ -489,53 +370,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         if (t.isEmpty()) say("No text on this page (it may be a scan)") else onText(t)
     }
 
-    // ---------- persistence ----------
-
-    /** [time] is when the file was last opened in MockOpen (ms), 0 if unknown. */
-    /** [origin] is the URI a MockOpen copy was made from, so opening the same file again reuses the copy. */
-    data class Recent(val uri: String, val name: String, val time: Long = 0, val origin: String? = null)
-
-    /** Keeps access to [uri] across restarts. Returns false if not even read access could be kept. */
-    private fun keepPermission(uri: Uri): Boolean {
-        val cr = ctx.contentResolver
-        val rw = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        return runCatching { cr.takePersistableUriPermission(uri, rw) }.isSuccess ||
-            runCatching { cr.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
-    }
-
-    private fun loadRecents(): List<Recent> = runCatching {
-        val a = JSONArray(prefs.getString("recents", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it).let { o -> Recent(o.getString("u"), o.getString("n"), o.optLong("t", 0), o.optString("o").ifEmpty { null }) } }
-    }.getOrDefault(emptyList())
-
-    private fun saveRecents(list: List<Recent>) {
-        val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("u", it.uri).put("n", it.name).put("t", it.time).apply { it.origin?.let { o -> put("o", o) } }) }
-        prefs.edit().putString("recents", a.toString()).apply()
-        recents = list
-    }
-
-    private fun remember(uri: Uri, name: String, origin: String? = null) {
-        val keepOrigin = origin ?: recents.firstOrNull { it.uri == uri.toString() }?.origin
-        val others = recents.filter { it.uri != uri.toString() && (keepOrigin == null || it.origin != keepOrigin) }
-        saveRecents((listOf(Recent(uri.toString(), name, System.currentTimeMillis(), keepOrigin)) + others).take(20))
-    }
-
-    /** Removes [r] from Recent. The file itself stays, including a MockOpen copy (delete those under "MockOpen files"). */
-    fun forget(r: Recent) {
-        saveRecents(recents.filter { it.uri != r.uri })
-    }
-
-    /** Where a Recent entry's file is, if it is one of MockOpen's copies (e.g. "Documents/MockOpen"). Off the main thread. */
-    fun locationOf(r: Recent): String? = files.folderOf(Uri.parse(r.uri))
-
-    /** File size in bytes, or null if the provider won't say or access was lost. Call off the main thread. */
-    fun sizeOf(r: Recent): Long? = runCatching {
-        Uri.parse(r.uri).takeIf { it.scheme == "file" }?.let { return@runCatching File(it.path!!).length() }
-        ctx.contentResolver.query(Uri.parse(r.uri), arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
-        }
-    }.getOrNull()
+    // ---------- signature ----------
 
     /** Signature strokes normalised to their own box; aspect = height / width. */
     data class Signature(val strokes: List<List<Pt>>, val aspect: Float)

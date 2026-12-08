@@ -32,3 +32,20 @@ The page as the user sees it on the phone, with both rotations shown.
 **PDF user space**:
 The page as the PDF file describes it: unrotated, measured from the corner of its visible area.
 _Avoid_: page space, PDF coordinates
+
+## Files
+
+**Library**:
+Everything MockOpen knows about where files are and how to reach them again: **Recent**, the **Copies**, and access to the files the user opened or saved.
+_Avoid_: storage, file manager, Folio files
+
+**Recent**:
+The files opened lately, newest first, as Home lists them. Removing an entry never deletes the file.
+_Avoid_: history
+
+**Copy**:
+A file MockOpen keeps in Documents/MockOpen because it can't keep access to the file it was opened from, such as a PDF shared from WhatsApp. Listed under "MockOpen files", reused when the same file is opened again, and deleted only by the user.
+_Avoid_: cache, FolioFiles, private copy (the kind earlier versions kept inside the app)
+
+**Original**:
+The file Save writes over: the file that was opened, or its **Copy**. Save never leaves it half-written; if it can't be replaced, it stays as it was and MockOpen offers Save as.

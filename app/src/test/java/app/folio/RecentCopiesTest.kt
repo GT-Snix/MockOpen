@@ -64,50 +64,50 @@ class RecentCopiesTest {
     // ---------------------------------------------------------------- names
 
     @Test fun copyKeepsTheDocumentsName() {
-        assertEquals("Payslip November.pdf", FolioNames.copyName("Payslip November.pdf"))
-        assertEquals("Payslip.pdf", FolioNames.copyName("Payslip.PDF"))
-        assertEquals("Payslip.pdf", FolioNames.copyName("Payslip"))
+        assertEquals("Payslip November.pdf", CopyNames.copyName("Payslip November.pdf"))
+        assertEquals("Payslip.pdf", CopyNames.copyName("Payslip.PDF"))
+        assertEquals("Payslip.pdf", CopyNames.copyName("Payslip"))
     }
 
     @Test fun pathCharactersAreReplaced() {
-        assertEquals("a_b_c.pdf", FolioNames.copyName("a/b\\c.pdf"))
-        assertEquals("what_.pdf", FolioNames.copyName("what?.pdf"))
+        assertEquals("a_b_c.pdf", CopyNames.copyName("a/b\\c.pdf"))
+        assertEquals("what_.pdf", CopyNames.copyName("what?.pdf"))
     }
 
     @Test fun emptyOrDotNamesGetADefault() {
-        assertEquals("Document.pdf", FolioNames.copyName(""))
-        assertEquals("Document.pdf", FolioNames.copyName(".pdf"))
-        assertEquals("Document.pdf", FolioNames.copyName("  ..  "))
+        assertEquals("Document.pdf", CopyNames.copyName(""))
+        assertEquals("Document.pdf", CopyNames.copyName(".pdf"))
+        assertEquals("Document.pdf", CopyNames.copyName("  ..  "))
     }
 
     @Test fun longNamesAreCut() {
-        val n = FolioNames.copyName("x".repeat(300) + ".pdf")
+        val n = CopyNames.copyName("x".repeat(300) + ".pdf")
         assertEquals(120, n.length)
         assertTrue(n.endsWith(".pdf"))
     }
 
     @Test fun takenNamesGetANumber() {
-        assertEquals("A.pdf", FolioNames.unique("A.pdf", emptySet()))
-        assertEquals("A (1).pdf", FolioNames.unique("A.pdf", setOf("A.pdf")))
-        assertEquals("A (3).pdf", FolioNames.unique("A.pdf", setOf("A.pdf", "A (1).pdf", "A (2).pdf")))
+        assertEquals("A.pdf", CopyNames.unique("A.pdf", emptySet()))
+        assertEquals("A (1).pdf", CopyNames.unique("A.pdf", setOf("A.pdf")))
+        assertEquals("A (3).pdf", CopyNames.unique("A.pdf", setOf("A.pdf", "A (1).pdf", "A (2).pdf")))
     }
 
     // ---------------------------------------------------------------- folders, before and after the rename
 
     @Test fun newCopiesGoToTheMockOpenFolder() {
-        assertEquals("Documents/MockOpen/", FolioNames.RELATIVE_PATH)
-        assertEquals("Documents/MockOpen", FolioNames.folderOf(FolioNames.RELATIVE_PATH))
+        assertEquals("Documents/MockOpen/", CopyNames.RELATIVE_PATH)
+        assertEquals("Documents/MockOpen", CopyNames.folderOf(CopyNames.RELATIVE_PATH))
     }
 
     @Test fun copiesMadeBeforeTheRenameStillCount() {
-        assertEquals("Documents/Folio", FolioNames.folderOf("Documents/Folio/"))
+        assertEquals("Documents/Folio", CopyNames.folderOf("Documents/Folio/"))
     }
 
     @Test fun otherFoldersAreNotCopies() {
-        assertNull(FolioNames.folderOf("Download/"))
-        assertNull(FolioNames.folderOf("Documents/"))
-        assertNull(FolioNames.folderOf("Documents/MockOpen/sub/"))
-        assertNull(FolioNames.folderOf(null))
+        assertNull(CopyNames.folderOf("Download/"))
+        assertNull(CopyNames.folderOf("Documents/"))
+        assertNull(CopyNames.folderOf("Documents/MockOpen/sub/"))
+        assertNull(CopyNames.folderOf(null))
     }
 
     // ---------------------------------------------------------------- moving a private copy

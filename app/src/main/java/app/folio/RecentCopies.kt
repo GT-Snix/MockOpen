@@ -1,6 +1,6 @@
 package app.folio
 
-// Decisions behind MockOpen's copies of opened files (FolioFiles, and EditorVM's "copies" section).
+// Decisions behind MockOpen's copies of opened files (CopyFolder and Library).
 // Plain Kotlin with no Android types, so they are unit-tested on the JVM.
 
 /** Where a file to open came from: the system picker, another app (VIEW or SEND), or MockOpen's own lists. */
@@ -48,7 +48,7 @@ object RecentCopies {
 }
 
 /** Names and places of MockOpen's copies. */
-object FolioNames {
+object CopyNames {
     /** Where new copies go. */
     const val RELATIVE_PATH = "Documents/MockOpen/"
     const val SHARED_FOLDER = "Documents/MockOpen"

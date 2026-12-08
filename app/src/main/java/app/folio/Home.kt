@@ -88,7 +88,7 @@ fun Home(vm: EditorVM) {
         if (uris.isNotEmpty()) vm.openImages(uris)
     }
     val snack = rememberMessages(vm)
-    var deleting by remember { mutableStateOf<FolioFiles.Entry?>(null) }
+    var deleting by remember { mutableStateOf<CopyFolder.Entry?>(null) }
 
     Box(Modifier.fillMaxSize().background(Palette.Background).windowInsetsPadding(WindowInsets.safeDrawing)) {
         LazyColumn(
@@ -136,14 +136,14 @@ fun Home(vm: EditorVM) {
                     modifier = Modifier.semantics { heading() },
                 )
                 Spacer(Modifier.height(8.dp))
-                if (vm.recents.isEmpty()) EmptyRecents()
+                if (vm.library.recents.isEmpty()) EmptyRecents()
             }
-            items(vm.recents, key = { it.uri }) { r ->
+            items(vm.library.recents, key = { it.uri }) { r ->
                 RecentRow(
                     recent = r,
-                    details = { vm.sizeOf(r) to vm.locationOf(r) },
+                    details = { vm.library.sizeOf(r) to vm.library.locationOf(r) },
                     onOpen = { vm.openRecent(r) },
-                    onRemove = { vm.forget(r) },
+                    onRemove = { vm.library.forget(r) },
                 )
             }
             item {
@@ -156,14 +156,14 @@ fun Home(vm: EditorVM) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (vm.files.shared) "PDFs you open from WhatsApp, Gmail and other apps are kept here, in ${vm.files.location} on your phone."
+                    if (vm.library.copyFolder.shared) "PDFs you open from WhatsApp, Gmail and other apps are kept here, in ${vm.library.copyFolder.location} on your phone."
                     else "PDFs you open from WhatsApp, Gmail and other apps are kept here, inside MockOpen.",
                     style = Type.CardBody,
                     color = Palette.Subtle,
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            items(vm.folioFiles, key = { "f:" + it.uri }) { f ->
+            items(vm.library.copies, key = { "f:" + it.uri }) { f ->
                 FileRow(f, onOpen = { vm.openFile(f) }, onDelete = { deleting = f })
             }
         }
@@ -269,7 +269,7 @@ private fun ActionCard(
 
 @Composable
 private fun RecentRow(
-    recent: EditorVM.Recent,
+    recent: Library.Recent,
     details: () -> Pair<Long?, String?>,
     onOpen: () -> Unit,
     onRemove: () -> Unit,
@@ -333,7 +333,7 @@ private fun RecentRow(
 
 /** One of MockOpen's own files: name, size and where it is on the phone. */
 @Composable
-private fun FileRow(file: FolioFiles.Entry, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun FileRow(file: CopyFolder.Entry, onOpen: () -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
     Column {
         Row(

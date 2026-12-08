@@ -58,6 +58,23 @@ purpose:
 | Recent fix (not a step) | 79c98bf | 5 of 5 PASS | 410 ms | 97,266 / 129,316 KB |
 | (a) declutter, bitmap cache no longer global | see git log | 5 of 5 PASS | 434 ms | 97,163 / 143,973 KB |
 | (b) PageFrame, all call sites moved | 1f4a0f3 | 5 of 5 PASS after every commit (one signature flake on `Organizer.kt`, see `docs/BASELINE.md`) | 390 ms (runs 493, 390, 378, 391, 365) | 97,143 / 150,643 KB |
+| (c1) Library out of EditorVM | see git log | 5 of 5 PASS; Recent flow 10 of 10 | 589 ms (runs 555, 563, 589, 731, 797); again 549 ms (657, 505, 593, 527, 549) | 97,177 / 136,017 KB |
+
+### Step (c), measured on 8 Dec 2026
+
+The open times above 390 ms are not comparable with step (c)'s: the emulator was slower that day. Step
+(c) is compared with the `pre-refactor` APK timed on the same emulator the same day:
+
+| Build | Open to first page, five runs (ms) | Median |
+|---|---|---|
+| `pre-refactor` APK, 22:30 | 484, 380, 704, 574, 530 | 530 |
+| main before c1 (5d7e0b4), 22:31 | 524, 627, 437, 419, 409 | 437 |
+| c1, 22:40 | 555, 563, 589, 731, 797 | 589 |
+| c1 again, then `pre-refactor` straight after, 22:50 | c1: 657, 505, 593, 527, 549; `pre-refactor`: 498, 586, 520, 522, 531 | 549 / 522 |
+
+Each step (c) commit also passes `tools/baseline/recent_flow.sh` (debug build, emulator): opening by VIEW
+intent, force-stop, reopening from Recent (79c98bf); the copy in Documents/MockOpen and its reuse; and an
+old private copy moving with its size checked (e4f3177).
 
 Timing resolution is about 100 ms (one screen grab), so differences below that are noise. Step (a) also
 checked double-tap zoom against the tag's build (same screen, 0.009% of pixels differ); pinch zoom shares
