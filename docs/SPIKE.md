@@ -589,3 +589,80 @@ judged correct by eye (IoU 0.9 or more, clipped to the photo); changed outlines 
 **Still to do:** install r2b and its tests on the phone, take the fresh 20 photos, then run the phone
 benchmark, measure the fresh set once, and do the live test (real paper, and a laptop screen that must
 get no outline).
+
+### G round 3 (8 Dec 2026): three fixes, all kept
+
+Three failures from the phone, each fixed in our own code after reading three open scanners for their
+approach (`docs/SCANNER_REFERENCES.md`; none of them has a licence file, and no code was copied).
+Each change had to keep both rendered sets and the 20 real tuning photos from dropping. The gate ran
+before any change and after each one.
+
+**1. A hidden corner** (`scan::quadFromSides`). A finger or another sheet over a corner turns the
+page's traced outline into five or more sides; the four-point shape taken from its hull then reached
+round the finger, so a line of text won instead. Each traced or bright-region outline now also gives
+a candidate made of its four longest sides, extended until they meet: the hidden corner is where two
+page sides cross.
+- Fixes rendered g20 (finger) and held-out g15 (book).
+- Fixes real 013823: another sheet covers its corner, and the outline used to take in the desk. I
+  judged it correct by eye and added it to the reference.
+
+**2. B&W: hollow headings and broken thin lines** (`removeShadow`, `filter` B&W).
+- *Hollow headings:* shadow removal estimated the paper's brightness over a window narrower than a
+  bold title's strokes, so the middle of each stroke counted as shadow and came out white. The window
+  is now about twice as wide, which covers strokes up to about 2% of the page. This also changes the
+  other four filters slightly.
+- *Thin lines:* the camera softens 1 px lines to a light grey only about 3 times the paper's noise,
+  which the page threshold dropped. B&W now also smooths the page slightly and marks thin dark
+  structures that stand 6 noise widths above the paper (a black-hat). Only structures at least 1% of
+  the page long are kept, and nothing is added next to existing ink, so text doesn't get bolder.
+- Measured on a synthetic shadowed page (`tools/spike/bw_check.cpp`: heading strokes 48 px, a table
+  of thin grey lines, noise and camera blur):
+
+| B&W measure | Before | After |
+|---|---|---|
+| Heading inner stroke pixels black | 0.553 | **1.000** |
+| Thin-line positions with black within 2 px | 0.000 | **1.000** |
+| Blank paper left white | 1.000 | 1.000 |
+
+  On real 013823, the box borders that came out dashed are now solid.
+
+**3. Hand shake resetting "Hold still"** (`AutoCapture`). Any move over the tolerance, or one frame
+where a jolt blurred the page away, reset the count to 0. Now such a shaky frame only pauses the count:
+- a move under 4 times the tolerance, or a frame with no page
+- up to 2 shaky frames in a row
+
+A third shaky frame in a row, or a bigger move (another page), still resets it. 10 JVM tests:
+- *A single jolt only pauses the count* and *One or two blurred frames only pause the count* are new,
+  and both fail on the old code.
+- *Losing the page for three frames starts the count again* replaces the one-frame version.
+
+**Gate** (Mac, same code as the app):
+
+| | Before round 3 | After 1 | After 2 | After 3 |
+|---|---|---|---|---|
+| Rendered tuning set (IoU ≥ 0.9) | 18/20 | **19/20** | 19/20 | 19/20 |
+| Rendered held-out set | 18/20 | **19/20** | 19/20 | 19/20 |
+| Real photos matching the judged reference | 17/17 | 17/17 (+013823 now right) | 18/18 | 18/18 |
+| Real photos correct by eye | 18/20 | **19/20** | 19/20 | 19/20 |
+| Mac ms per frame, real photos (median) | 7.9 | 8.2 | 8.1 | 8.1 |
+
+- Still failing:
+  - rendered g06 cluttered desk (0.39)
+  - held-out g14 partial (0.897)
+  - real 013639 (blurred, mostly hand: it outlines the scrap of paper it can see)
+- Detection is about 3% slower on the Mac (the extra candidates). The phone benchmark is still not
+  run.
+
+**16 KB pages.** `libfolioscan.so`, which has OpenCV linked in statically, has 16 KB-aligned LOAD
+segments (0x4000) for arm64-v8a and x86_64, and every library in the APKs passes `zipalign -c -P 16`.
+The 32-bit builds (armeabi-v7a, x86) are 4 KB-aligned. Android's 16 KB page requirement applies only
+to 64-bit devices, so that's expected.
+
+**APK.** `FolioSpikeG-r3.apk` (arm64 debug, 90.7 MB; the release build is 14.05 MB). The phone
+(64efe3f0) wasn't connected when it was built, so it is **not yet on the phone**: it waits in the
+scratch folder to be pushed to `/sdcard/Download/`. `FolioSpikeG-r2b-tests.apk` still works with it;
+the tests didn't change.
+
+**Next:** the step (c) question round. After that: install r3, take the fresh 20 photos (8 with the
+page off the frame), run the phone benchmark, score the fresh set once, and do the live test (paper,
+and a laptop screen that must get no outline).

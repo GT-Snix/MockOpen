@@ -36,15 +36,31 @@ class AutoCaptureTest {
         assertEquals(emptyList<Int>(), feed(AutoCapture(), List(30) { quad(it * 0.02f * w) }))
     }
 
-    @Test fun losingThePageStartsTheCountAgain() {
-        val frames = List(8) { quad() } + listOf(null) + List(11) { quad() }
-        assertEquals(listOf(20), feed(AutoCapture(), frames))
+    @Test fun losingThePageForThreeFramesStartsTheCountAgain() {
+        val frames = List(8) { quad() } + List(3) { null } + List(11) { quad() }
+        // frames 12..22: the first sighting again, then ten still frames
+        assertEquals(listOf(22), feed(AutoCapture(), frames))
+    }
+
+    @Test fun oneOrTwoBlurredFramesOnlyPauseTheCount() {
+        // frames 2..8 count 7, frames 9 and 10 find no page (a jolt blurred them), frames 11..13 count 8..10
+        val frames = List(8) { quad() } + List(2) { null } + List(10) { quad() }
+        assertEquals(listOf(13), feed(AutoCapture(), frames))
+    }
+
+    @Test fun aSingleJoltOnlyPausesTheCount() {
+        // frame 7's corners jump 12% of the width and come back: the smoothed corners move 2.4% when it comes
+        // in and again when it leaves the window (frame 12). Both pause the count; neither resets it.
+        val frames = List(6) { quad() } + listOf(quad(0.12f * w)) + List(12) { quad() }
+        val fired = feed(AutoCapture(), frames)
+        assertEquals(1, fired.size)
+        assertTrue("fired on ${fired[0]}", fired[0] <= 13)  // reset on each jolt, it would be frame 22
     }
 
     @Test fun firesOnceUntilThePageMovesOrIsLost() {
         val a = AutoCapture()
         assertEquals(listOf(11), feed(a, List(40) { quad() }))
-        assertFalse(a.update(null, w))
+        repeat(3) { assertFalse(a.update(null, w)) }
         assertEquals(listOf(11), feed(a, List(12) { quad() }))
     }
 

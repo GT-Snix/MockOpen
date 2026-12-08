@@ -74,6 +74,38 @@ static std::vector<Point2f> quadFrom(const std::vector<Point>& contour) {
 }
 
 /**
+ * A quad from the four longest straight sides of [contour], each extended until it meets the next. A
+ * finger or a bent corner cuts one corner off (or bulges it out), which leaves five or more sides; the
+ * page's own four sides are still the longest, and where they cross is the hidden corner. Uses the
+ * contour itself, not its hull: the hull would bridge across the finger to wherever it leaves the frame.
+ * Empty if the contour is already four-sided or has no four clear sides.
+ */
+static std::vector<Point2f> quadFromSides(const std::vector<Point>& contour) {
+    double peri = arcLength(contour, true);
+    std::vector<Point> ap;
+    approxPolyDP(contour, ap, 0.015 * peri, true);
+    int n = (int)ap.size();
+    if (n < 5 || n > 12) return {};
+    std::vector<std::pair<double, int>> len;
+    for (int i = 0; i < n; i++) len.emplace_back(norm(ap[(i + 1) % n] - ap[i]), i);
+    std::sort(len.begin(), len.end(), [](auto& a, auto& b) { return a.first > b.first; });
+    if (len[3].first < 0.08 * peri) return {};  // the fourth side is a scrap, not a page side
+    std::vector<int> side{len[0].second, len[1].second, len[2].second, len[3].second};
+    std::sort(side.begin(), side.end());  // back in order around the contour
+    std::vector<Point2f> q;
+    for (int k = 0; k < 4; k++) {
+        Point2f a1 = ap[side[k]], a2 = ap[(side[k] + 1) % n];
+        Point2f b1 = ap[side[(k + 1) % 4]], b2 = ap[(side[(k + 1) % 4] + 1) % n];
+        Point2f r = a2 - a1, d = b2 - b1;
+        double den = r.x * d.y - r.y * d.x;
+        if (std::abs(den) < 1e-6 * norm(r) * norm(d)) return {};  // parallel: not neighbouring page sides
+        double t = ((b1.x - a1.x) * d.y - (b1.y - a1.y) * d.x) / den;
+        q.push_back(a1 + r * (float)t);
+    }
+    return q;
+}
+
+/**
  * Share of the quad's outline that lies on a page edge. A side lying along the frame border counts where
  * the paper runs into the border there (a page cut off by the frame), so the outline can follow the page
  * out to the frame instead of shrinking to a box inside it. [realSides] counts sides that are mostly on a
@@ -251,10 +283,17 @@ Quad detect(const Mat& gray0, const Mat& chroma0, int work) {
     std::vector<std::vector<Point2f>> cands;
     std::vector<std::vector<Point>> cs;
     // A: closed shapes in the edge map
+    // (each also as its four longest sides, for a corner hidden by a finger or bent over)
+    auto addTraced = [&](const std::vector<Point>& c) {
+        if (std::abs(contourArea(c)) <= 0.08 * frame) return;
+        cands.push_back(quadFrom(c));
+        auto q = quadFromSides(c);
+        if (!q.empty()) cands.push_back(q);
+    };
     findContours(thick.clone(), cs, RETR_LIST, CHAIN_APPROX_SIMPLE);
-    for (auto& c : cs) if (std::abs(contourArea(c)) > 0.08 * frame) cands.push_back(quadFrom(c));
+    for (auto& c : cs) addTraced(c);
     findContours(thickFaint.clone(), cs, RETR_LIST, CHAIN_APPROX_SIMPLE);
-    for (auto& c : cs) if (std::abs(contourArea(c)) > 0.08 * frame) cands.push_back(quadFrom(c));
+    for (auto& c : cs) addTraced(c);
     size_t traced = cands.size();
     // C: straight lines
     lineQuads(edges, cands);
@@ -266,7 +305,7 @@ Quad detect(const Mat& gray0, const Mat& chroma0, int work) {
     morphologyEx(bin, bin, MORPH_CLOSE, getStructuringElement(MORPH_RECT, Size(9, 9)));
     cs.clear();
     findContours(bin, cs, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE);
-    for (auto& c : cs) if (std::abs(contourArea(c)) > 0.08 * frame) cands.push_back(quadFrom(c));
+    for (auto& c : cs) addTraced(c);
     Mat chroma;
     if (!chroma0.empty()) resize(chroma0, chroma, g.size(), 0, 0, INTER_AREA);
     // paper: brighter than 55% of the frame's bright level (Otsu would split dim paper from bright paper
@@ -407,7 +446,12 @@ Mat warp(const Mat& img, const std::vector<Point2f>& q) {
     return out;
 }
 
-/** Divides each channel by its smoothed paper brightness, so shadows and uneven light go flat white. */
+/**
+ * Divides each channel by its smoothed paper brightness, so shadows and uneven light go flat white. The
+ * paper brightness is the brightest value nearby (ink removed), smoothed. "Nearby" must be wider than the
+ * thickest stroke: a bold title's strokes are up to about 2% of the page, and a narrower window took the
+ * middle of each stroke for shadow, which came out hollow (white inside) in B&W.
+ */
 Mat removeShadow(const Mat& bgr) {
     std::vector<Mat> ch;
     split(bgr, ch);
@@ -415,8 +459,8 @@ Mat removeShadow(const Mat& bgr) {
         Mat small, bg;
         double k = 600.0 / std::max(c.cols, c.rows);
         resize(c, small, Size(), k, k, INTER_AREA);
-        dilate(small, small, getStructuringElement(MORPH_RECT, Size(7, 7)));
-        medianBlur(small, small, 21);
+        dilate(small, small, getStructuringElement(MORPH_RECT, Size(15, 15)));
+        medianBlur(small, small, 31);
         resize(small, bg, c.size(), 0, 0, INTER_LINEAR);
         divide(c, bg, c, 255);
     }
@@ -456,9 +500,40 @@ Mat filter(const Mat& warpedBgr, Filter f) {
         case Filter::BlackWhite: {
             Mat g;
             cvtColor(flat, g, COLOR_BGR2GRAY);
-            // shadow removal has already made the paper evenly white, so one threshold for the whole page
-            // works, and unlike a local threshold it keeps solid areas (bold headings, photos) solid
-            threshold(g, out, 0, 255, THRESH_BINARY | THRESH_OTSU);
+            // Shadow removal has already made the paper evenly white, so one threshold for the whole page
+            // works, and unlike a local threshold it keeps solid areas (bold headings, photos) solid.
+            Mat ink;
+            threshold(g, ink, 0, 255, THRESH_BINARY_INV | THRESH_OTSU);
+            // Thin lines (tables, form lines, pencil) are softened by the camera to a light grey that the
+            // page threshold drops, so they came out broken. Find thin dark structures instead: smooth a
+            // little (the noise falls much more than a softened line does), then take how much darker each
+            // pixel is than the paper around it (a black-hat), and keep what stands well above the page's
+            // own noise in that measure. Next to existing ink nothing is added, so text doesn't get bolder.
+            Mat gs, hat;
+            GaussianBlur(g, gs, Size(0, 0), 1.0);
+            morphologyEx(gs, hat, MORPH_BLACKHAT, getStructuringElement(MORPH_RECT, Size(7, 7)));
+            int hh[256] = {0};
+            for (int y = 0; y < hat.rows; y++) for (int x = 0; x < hat.cols; x++) hh[hat.at<uchar>(y, x)]++;
+            double n = (double)hat.total(), acc = 0;
+            int h50 = 0, h75 = 0;
+            for (int i = 0; i < 256; i++) { acc += hh[i]; if (acc < 0.5 * n) h50 = i + 1; if (acc < 0.75 * n) h75 = i + 1; }
+            double noise = std::max(1.0, (h75 - h50) / 0.674);
+            Mat near, thin = hat > std::max(10.0, h50 + 6 * noise);
+            dilate(ink, near, getStructuringElement(MORPH_RECT, Size(5, 5)));
+            thin.setTo(0, near);
+            // drop specks: a thin structure must run at least 1% of the page
+            Mat labels, stats, cents;
+            int k = connectedComponentsWithStats(thin, labels, stats, cents, 8, CV_32S);
+            int minRun = std::max(8, (int)(0.01 * std::max(g.cols, g.rows)));
+            std::vector<uchar> keep(k, 0);
+            for (int i = 1; i < k; i++)
+                keep[i] = std::max(stats.at<int>(i, CC_STAT_WIDTH), stats.at<int>(i, CC_STAT_HEIGHT)) >= minRun;
+            for (int y = 0; y < g.rows; y++) {
+                const int* l = labels.ptr<int>(y);
+                uchar* o = ink.ptr<uchar>(y);
+                for (int x = 0; x < g.cols; x++) if (keep[l[x]]) o[x] = 255;
+            }
+            out = 255 - ink;
             cvtColor(out, out, COLOR_GRAY2BGR);
             return out;
         }
