@@ -12,6 +12,7 @@ That branch is never merged; only this file lands on main.
 | C | Do Android's text APIs agree with pdfbox's character boxes? | nothing | **Done** (emulator); found a Folio bug on rotated pages; API 28 not tested |
 | E | Which TIFF decoder, under which licence? | nothing | **Done**: TiffRenderer decodes all 16 test files; costs ~5.2 MB of APK |
 | F | Form filling, AES-256 passwords, opening protected PDFs with pdfbox-android | v0.4 | **PASS** (emulator), one limit: non-Latin text in standard-font fields |
+| G | Document scanning without ML: page outline, auto-capture, corner drag, filters | v0.5 | **PASS** (user's live test on the phone, 8 Dec 2026); fresh-photo set and phone benchmark not measured. Details on branch `spike/g-scan`, `docs/SPIKE.md` |
 
 B and D ran on the emulator and on a real phone. Both devices are Android 16 (API 36), so PdfRenderer's
 behaviour on API 28 to 35 is **untested**, although Folio promises to run from API 28 (listed as a risk in
