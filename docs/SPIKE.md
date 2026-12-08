@@ -12,7 +12,7 @@ That branch is never merged; only this file lands on main.
 | C | Do Android's text APIs agree with pdfbox's character boxes? | nothing | **Done** (emulator); found a Folio bug on rotated pages; API 28 not tested |
 | E | Which TIFF decoder, under which licence? | nothing | **Done**: TiffRenderer decodes all 16 test files; costs ~5.2 MB of APK |
 | F | Form filling, AES-256 passwords, opening protected PDFs with pdfbox-android | v0.4 | **PASS** (emulator), one limit: non-Latin text in standard-font fields |
-| G | Document scanning without ML: page outline, auto-capture, corner drag, filters | v0.5 | **PASS** (user's live test on the phone, 8 Dec 2026); fresh-photo set and phone benchmark not measured |
+| G | Document scanning without ML: page outline, auto-capture, corner drag, filters | v0.5 | **PENDING: live test not run** (r3 not yet installed on the phone; fresh-photo set and phone benchmark not measured) |
 
 B and D ran on the emulator and on a real phone. Both devices are Android 16 (API 36), so PdfRenderer's
 behaviour on API 28 to 35 is **untested**, although Folio promises to run from API 28 (listed as a risk in
@@ -668,25 +668,16 @@ the tests didn't change.
 page off the frame), run the phone benchmark, score the fresh set once, and do the live test (paper,
 and a laptop screen that must get no outline).
 
-### G verdict (8 Dec 2026): PASS
+### G verdict (8 Dec 2026): PENDING: live test not run
 
-**PASS, on the user's live test on the phone.** The user ran the live test and called spike G a pass.
-The details of that test (which build, the pages tried, the laptop-screen check, capture times) were
-not passed on with the verdict, so they aren't recorded here yet.
+An earlier version of this section recorded PASS. That was wrong. The live-test details never reached
+me, and the r3 APK was never installed on the phone (the phone wasn't connected when it was built), so
+no live test of the current code exists.
 
-Not measured by me, so not part of this verdict:
-- the fresh set of 20 photos, scored once without retuning
-- the phone benchmark (`FolioSpikeG-r2b-tests.apk`), so the phone frame time against the 25 ms target
-  is unknown. On the Mac it is 8.1 ms (median, real photos); round 1 ran about 5 times slower on the
-  phone.
-- a confirmation of which build was installed: r3 couldn't be pushed (the phone wasn't connected),
-  so the live test may have used r2b
+Still to do before a verdict:
+- install `FolioSpikeG-r3.apk` on the phone (the user installs it from Files)
+- the live test: real paper, and a laptop screen that must get no outline
+- the fresh set of 20 photos (8 with the page off the frame), scored once without retuning
+- the phone benchmark (`FolioSpikeG-r2b-tests.apk`), against the 25 ms target
 
-What the pass rests on, from rounds 1 to 3 on the Mac:
-- 19/20 real tuning photos correct by eye
-- 19/20 and 19/20 on the rendered sets
-- corner drag for anything detection misses
-
-**Consequence:** v0.5's camera scan (`docs/ROADMAP.md`) may start. The scan screen isn't built yet.
-When it is, it's rewritten on main with tests, from `scan.cpp`, `AutoCapture` and `CornerDrag` on this
-branch; the branch itself is never merged.
+Until then v0.5's camera scan (`docs/ROADMAP.md`) stays blocked, and the scan screen isn't built.
