@@ -149,7 +149,7 @@ fun Home(vm: EditorVM) {
             item {
                 Spacer(Modifier.height(40.dp))
                 Text(
-                    "FOLIO FILES",
+                    "MOCKOPEN FILES",
                     style = Type.Overline,
                     color = Palette.Subtle,
                     modifier = Modifier.semantics { heading() },
