@@ -1,4 +1,4 @@
-# Folio
+# MockOpen
 
 A light, ad-free Android app for reading, marking up and making PDFs.
 
@@ -19,8 +19,8 @@ The rotation a PDF file itself asks for when showing a page.
 _Avoid_: /Rotate, original rotation, PDF rotation
 
 **Applied rotation**:
-The rotation the user adds to a page in Folio, on top of its **Built-in rotation**; it becomes part of the file only when saved.
-_Avoid_: Folio rotation, extra rotation, rot
+The rotation the user adds to a page in MockOpen, on top of its **Built-in rotation**; it becomes part of the file only when saved.
+_Avoid_: MockOpen rotation, extra rotation, rot
 
 **Mark space**:
 The page as displayed with its **Built-in rotation** and without its **Applied rotation**. Every **Mark** is positioned in mark space.

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android 12+: nothing of Folio's leaves the phone, neither to Google backup nor to a new phone
+  Android 12+: nothing of MockOpen's leaves the phone, neither to Google backup nor to a new phone
   (device transfer). allowBackup="false" alone stops cloud backup but not device transfer on 12+.
   files/recents holds private copies of documents (payslips, contracts); shared prefs hold the user's
   signature and Recent list. Android 9 to 11 are covered by allowBackup="false".

@@ -7,7 +7,7 @@ import kotlin.math.hypot
 
 /**
  * Coordinates for everything drawn on a page are normalised (0..1) against the page
- * as the PDF itself displays it, before any rotation the user adds in Folio.
+ * as the PDF itself displays it, before any rotation the user adds in MockOpen.
  * Sizes (line widths, font sizes) are in PDF points.
  */
 data class Pt(val x: Float, val y: Float)
@@ -102,7 +102,7 @@ data class TextNote(
     val text: String,
     val size: Float,
     override val color: Int,
-    /** Folio rotation of the page when the text was placed; the text is turned back so it reads upright. */
+    /** MockOpen rotation of the page when the text was placed; the text is turned back so it reads upright. */
     val rot: Int = 0,
 ) : Annot {
     val lines: List<String> get() = text.split('\n')
@@ -135,7 +135,7 @@ data class Box(
 
 /**
  * One page of the document being edited. It points at a page of a source file;
- * [w] and [h] are that page's displayed size in points, [rot] is extra rotation added in Folio.
+ * [w] and [h] are that page's displayed size in points, [rot] is extra rotation added in MockOpen.
  */
 data class PageRef(
     val key: Long,

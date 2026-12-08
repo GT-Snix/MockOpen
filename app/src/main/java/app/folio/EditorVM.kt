@@ -42,10 +42,10 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
     var organizing by mutableStateOf(false)
     var pendingOpen by mutableStateOf<OpenRequest?>(null)
-    /** A Recent entry Folio can no longer read; the UI offers to pick the file again. */
+    /** A Recent entry MockOpen can no longer read; the UI offers to pick the file again. */
     var lostRecent by mutableStateOf<Recent?>(null)
     var recents by mutableStateOf(loadRecents()); private set
-    /** Folio's own copies of files opened from other apps, for Home's "Folio files" list. */
+    /** MockOpen's own copies of files opened from other apps, for Home's "MockOpen files" list. */
     val files = FolioFiles(app)
     var folioFiles by mutableStateOf<List<FolioFiles.Entry>>(emptyList()); private set
     var signature by mutableStateOf(loadSignature()); private set
@@ -151,16 +151,16 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val s = try {
             PdfSource(id, f, name, bitmaps)
         } catch (e: SecurityException) {
-            throw IOException("This PDF is password protected. Folio can't open those yet.")
+            throw IOException("This PDF is password protected. MockOpen can't open those yet.")
         } catch (e: Exception) {
-            throw IOException("That file isn't a PDF Folio can read.")
+            throw IOException("That file isn't a PDF MockOpen can read.")
         }
         if (s.sizes.isEmpty()) { s.close(); throw IOException("That PDF has no pages.") }
         sources[id] = s
         return s
     }
 
-    private class NoAccess : IOException("Folio wasn't allowed to read that file. Try opening it from Folio instead.")
+    private class NoAccess : IOException("MockOpen wasn't allowed to read that file. Try opening it from MockOpen instead.")
 
     private fun openInput(uri: Uri) = try {
         ctx.contentResolver.openInputStream(uri)
@@ -176,23 +176,23 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         newSource(f, title)
     }
 
-    // ---------- Folio's copies of files it can't keep access to ----------
-    // Files shared or opened from other apps come with a grant that ends with Folio's process, and some
-    // picker files can't be kept either. Those are copied into Documents/Folio (FolioFiles) so they
-    // reopen from Recent and from Home's "Folio files"; Save writes to the copy. Folio never deletes a
+    // ---------- MockOpen's copies of files it can't keep access to ----------
+    // Files shared or opened from other apps come with a grant that ends with MockOpen's process, and some
+    // picker files can't be kept either. Those are copied into Documents/MockOpen (FolioFiles) so they
+    // reopen from Recent and from Home's "MockOpen files"; Save writes to the copy. MockOpen never deletes a
     // copy unless the user does.
 
     init {
         viewModelScope.launch { movePrivateCopies(); refreshFiles() }
     }
 
-    /** Reloads Home's "Folio files" list (the user may have deleted or renamed files in the Files app). */
+    /** Reloads Home's "MockOpen files" list (the user may have deleted or renamed files in the Files app). */
     fun refreshFiles() {
         viewModelScope.launch { folioFiles = withContext(Dispatchers.IO) { files.list() } }
     }
 
     /**
-     * Copies kept privately by earlier versions (filesDir/recents) move to Documents/Folio, keeping their
+     * Copies kept privately by earlier versions (filesDir/recents) move to Documents/MockOpen, keeping their
      * Recent entry. Only on Android 10+, where copies are shared.
      */
     private suspend fun movePrivateCopies() {
@@ -216,7 +216,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         if (moved.isNotEmpty()) saveRecents(recents.map { r -> moved[r.uri]?.let { r.copy(uri = it) } ?: r })
     }
 
-    /** Copies [uri] into a new Folio file, showing progress. Throws a readable IOException on a full disk. */
+    /** Copies [uri] into a new MockOpen file, showing progress. Throws a readable IOException on a full disk. */
     private suspend fun copyIn(uri: Uri, title: String): Uri = withContext(Dispatchers.IO) {
         val total = runCatching {
             ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -251,11 +251,11 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Opens one of Home's "Folio files". */
+    /** Opens one of Home's "MockOpen files". */
     fun openFile(e: FolioFiles.Entry) =
         openRecent(recents.firstOrNull { it.uri == e.uri.toString() } ?: Recent(e.uri.toString(), e.name))
 
-    /** Deletes one of Folio's files for good, and its Recent entry. Not the open document. */
+    /** Deletes one of MockOpen's files for good, and its Recent entry. Not the open document. */
     fun deleteFile(e: FolioFiles.Entry) {
         if (isOpen && docUri == e.uri) return say("Close ${e.name} before deleting it")
         viewModelScope.launch {
@@ -337,7 +337,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         refreshFiles()
     }
 
-    /** The user picked a file again for a Recent entry Folio lost access to: the new file replaces it. */
+    /** The user picked a file again for a Recent entry MockOpen lost access to: the new file replaces it. */
     fun replaceLost(old: Recent, uri: Uri) {
         lostRecent = null
         forget(old)
@@ -491,8 +491,8 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     // ---------- persistence ----------
 
-    /** [time] is when the file was last opened in Folio (ms), 0 if unknown. */
-    /** [origin] is the URI a Folio copy was made from, so opening the same file again reuses the copy. */
+    /** [time] is when the file was last opened in MockOpen (ms), 0 if unknown. */
+    /** [origin] is the URI a MockOpen copy was made from, so opening the same file again reuses the copy. */
     data class Recent(val uri: String, val name: String, val time: Long = 0, val origin: String? = null)
 
     /** Keeps access to [uri] across restarts. Returns false if not even read access could be kept. */
@@ -521,13 +521,13 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         saveRecents((listOf(Recent(uri.toString(), name, System.currentTimeMillis(), keepOrigin)) + others).take(20))
     }
 
-    /** Removes [r] from Recent. The file itself stays, including a Folio copy (delete those under "Folio files"). */
+    /** Removes [r] from Recent. The file itself stays, including a MockOpen copy (delete those under "MockOpen files"). */
     fun forget(r: Recent) {
         saveRecents(recents.filter { it.uri != r.uri })
     }
 
-    /** Where a Recent entry's file is, if it is one of Folio's copies (e.g. "Documents/Folio"). Off the main thread. */
-    fun locationOf(r: Recent): String? = if (files.owns(Uri.parse(r.uri))) files.location else null
+    /** Where a Recent entry's file is, if it is one of MockOpen's copies (e.g. "Documents/MockOpen"). Off the main thread. */
+    fun locationOf(r: Recent): String? = files.folderOf(Uri.parse(r.uri))
 
     /** File size in bytes, or null if the provider won't say or access was lost. Call off the main thread. */
     fun sizeOf(r: Recent): Long? = runCatching {

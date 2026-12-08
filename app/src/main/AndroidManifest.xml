@@ -6,9 +6,9 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="Folio"
+        android:label="MockOpen"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Folio">
+        android:theme="@style/Theme.MockOpen">
 
         <activity
             android:name=".MainActivity"

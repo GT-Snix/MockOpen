@@ -92,6 +92,24 @@ class RecentCopiesTest {
         assertEquals("A (3).pdf", FolioNames.unique("A.pdf", setOf("A.pdf", "A (1).pdf", "A (2).pdf")))
     }
 
+    // ---------------------------------------------------------------- folders, before and after the rename
+
+    @Test fun newCopiesGoToTheMockOpenFolder() {
+        assertEquals("Documents/MockOpen/", FolioNames.RELATIVE_PATH)
+        assertEquals("Documents/MockOpen", FolioNames.folderOf(FolioNames.RELATIVE_PATH))
+    }
+
+    @Test fun copiesMadeBeforeTheRenameStillCount() {
+        assertEquals("Documents/Folio", FolioNames.folderOf("Documents/Folio/"))
+    }
+
+    @Test fun otherFoldersAreNotCopies() {
+        assertNull(FolioNames.folderOf("Download/"))
+        assertNull(FolioNames.folderOf("Documents/"))
+        assertNull(FolioNames.folderOf("Documents/MockOpen/sub/"))
+        assertNull(FolioNames.folderOf(null))
+    }
+
     // ---------------------------------------------------------------- moving a private copy
 
     /** Records what moveCopy did: the new file's size as it reads back is [readBack]. */

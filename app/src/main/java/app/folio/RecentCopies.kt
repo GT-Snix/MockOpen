@@ -1,15 +1,15 @@
 package app.folio
 
-// Decisions behind Folio's copies of opened files (FolioFiles, and EditorVM's "copies" section).
+// Decisions behind MockOpen's copies of opened files (FolioFiles, and EditorVM's "copies" section).
 // Plain Kotlin with no Android types, so they are unit-tested on the JVM.
 
-/** Where a file to open came from: the system picker, another app (VIEW or SEND), or Folio's own lists. */
+/** Where a file to open came from: the system picker, another app (VIEW or SEND), or MockOpen's own lists. */
 enum class OpenFrom { Picker, OtherApp, Recent }
 
 object RecentCopies {
     /**
      * Whether a file must be copied before opening. Files from other apps always are (their grant ends
-     * with Folio's process); picker files only if [keepPermission] fails; Recent entries never are.
+     * with MockOpen's process); picker files only if [keepPermission] fails; Recent entries never are.
      * [keepPermission] is only called for picker files.
      */
     fun needsCopy(from: OpenFrom, keepPermission: () -> Boolean): Boolean = when (from) {
@@ -19,7 +19,7 @@ object RecentCopies {
     }
 
     /**
-     * The copy Folio already made of [origin], if any: [entries] are Recent's (uri, origin) pairs, newest
+     * The copy MockOpen already made of [origin], if any: [entries] are Recent's (uri, origin) pairs, newest
      * first, and [exists] says whether a copy is still there. Opening the same file from WhatsApp twice
      * then opens one copy instead of making "Name (1).pdf".
      */
@@ -47,11 +47,21 @@ object RecentCopies {
     }
 }
 
-/** Names and places of Folio's copies. */
+/** Names and places of MockOpen's copies. */
 object FolioNames {
-    const val RELATIVE_PATH = "Documents/Folio/"
-    const val SHARED_FOLDER = "Documents/Folio"
-    const val PRIVATE_FOLDER = "Inside Folio (not in the Files app)"
+    /** Where new copies go. */
+    const val RELATIVE_PATH = "Documents/MockOpen/"
+    const val SHARED_FOLDER = "Documents/MockOpen"
+    const val PRIVATE_FOLDER = "Inside MockOpen (not in the Files app)"
+
+    /** Where copies made before the app was renamed from Folio are. They are still listed, reused and saved in place. */
+    const val OLD_RELATIVE_PATH = "Documents/Folio/"
+
+    /** Every folder holding copies, as MediaStore's RELATIVE_PATH writes them. */
+    val COPY_FOLDERS = listOf(RELATIVE_PATH, OLD_RELATIVE_PATH)
+
+    /** The folder as the user sees it ("Documents/MockOpen") for a copy at [relativePath], or null if it isn't a copy folder. */
+    fun folderOf(relativePath: String?): String? = relativePath?.takeIf { it in COPY_FOLDERS }?.removeSuffix("/")
     private const val MAX_NAME = 120
 
     /** A file name for a copy of a document titled [title]: no path characters, ends in .pdf. */

@@ -97,7 +97,7 @@ fun Home(vm: EditorVM) {
         ) {
             item {
                 Text(
-                    "Folio",
+                    "MockOpen",
                     style = Type.Display,
                     color = Palette.Heading,
                     modifier = Modifier.semantics { heading() },
@@ -157,7 +157,7 @@ fun Home(vm: EditorVM) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     if (vm.files.shared) "PDFs you open from WhatsApp, Gmail and other apps are kept here, in ${vm.files.location} on your phone."
-                    else "PDFs you open from WhatsApp, Gmail and other apps are kept here, inside Folio.",
+                    else "PDFs you open from WhatsApp, Gmail and other apps are kept here, inside MockOpen.",
                     style = Type.CardBody,
                     color = Palette.Subtle,
                 )
@@ -181,7 +181,7 @@ fun Home(vm: EditorVM) {
             AlertDialog(
                 onDismissRequest = { vm.lostRecent = null },
                 title = { Text("Can't open ${lost.name}") },
-                text = { Text("Folio no longer has permission to read this file. Pick it again to reopen it; it will replace this entry in Recent.") },
+                text = { Text("MockOpen no longer has permission to read this file. Pick it again to reopen it; it will replace this entry in Recent.") },
                 confirmButton = { TextButton(onClick = { pickAgain.launch(arrayOf("application/pdf")) }) { Text("Pick file again") } },
                 dismissButton = { TextButton(onClick = { vm.lostRecent = null }) { Text("Cancel") } },
             )
@@ -331,7 +331,7 @@ private fun RecentRow(
     }
 }
 
-/** One of Folio's own files: name, size and where it is on the phone. */
+/** One of MockOpen's own files: name, size and where it is on the phone. */
 @Composable
 private fun FileRow(file: FolioFiles.Entry, onOpen: () -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
@@ -344,7 +344,7 @@ private fun FileRow(file: FolioFiles.Entry, onOpen: () -> Unit, onDelete: () -> 
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Folder, contentDescription = "Folio file", tint = Palette.Violet, modifier = Modifier.size(24.dp))
+            Icon(Icons.Outlined.Folder, contentDescription = "MockOpen file", tint = Palette.Violet, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(file.name, style = Type.RowTitle, color = Palette.Heading, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -2,7 +2,7 @@ package app.folio
 
 import kotlin.math.hypot
 
-// THE RULE: this file is the only place in Folio that does rotation maths.
+// THE RULE: this file is the only place in MockOpen that does rotation maths.
 //
 // Three spaces (see GLOSSARY.md):
 //   Mark space      The page as displayed with its built-in rotation and without its applied rotation.

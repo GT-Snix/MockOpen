@@ -49,7 +49,7 @@ data class ToolStyle(val color: Int, val width: Float)
 
 /**
  * One page: the rendered bitmap, the user's annotations on top, and the touch handling for the
- * active tool. [displayWidthPx] is the on-screen width of the page box (after Folio rotation).
+ * active tool. [displayWidthPx] is the on-screen width of the page box (after MockOpen rotation).
  */
 @Composable
 fun PageView(

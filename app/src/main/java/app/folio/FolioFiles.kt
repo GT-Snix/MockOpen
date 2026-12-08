@@ -11,17 +11,18 @@ import java.io.IOException
 import java.io.OutputStream
 
 /**
- * Folio's own copies of PDFs opened from other apps (WhatsApp, Gmail, Share, Open with) and of picker
- * files Folio can't keep access to. On Android 10 and later they are ordinary files in
- * Documents/Folio on the phone's storage: visible in the Files app, kept if Folio is uninstalled, and
- * never deleted by Folio unless the user deletes one. Folio needs no storage permission for this, but
- * it only sees the files it created itself (after a reinstall, older ones open through the picker).
+ * MockOpen's own copies of PDFs opened from other apps (WhatsApp, Gmail, Share, Open with) and of picker
+ * files MockOpen can't keep access to. On Android 10 and later they are ordinary files in
+ * Documents/MockOpen on the phone's storage: visible in the Files app, kept if MockOpen is uninstalled,
+ * and never deleted by MockOpen unless the user deletes one. MockOpen needs no storage permission for
+ * this, but it only sees the files it created itself (after a reinstall, older ones open through the
+ * picker). Copies made before the rename stay in Documents/Folio and are still listed and reused.
  *
- * On Android 9 writing there needs a storage permission Folio doesn't ask for, so copies stay private
- * inside Folio (filesDir/recents), as before.
+ * On Android 9 writing there needs a storage permission MockOpen doesn't ask for, so copies stay private
+ * inside the app (filesDir/recents), as before.
  */
 class FolioFiles(private val ctx: Context) {
-    /** One copy: [location] is the folder as the user sees it, e.g. "Documents/Folio". */
+    /** One copy: [location] is the folder as the user sees it, e.g. "Documents/MockOpen". */
     data class Entry(val uri: Uri, val name: String, val bytes: Long, val modified: Long, val location: String)
 
     val shared = Build.VERSION.SDK_INT >= 29
@@ -35,27 +36,39 @@ class FolioFiles(private val ctx: Context) {
         if (!shared) return@runCatching privateDir.listFiles().orEmpty().filter { it.isFile }
             .sortedByDescending { it.lastModified() }
             .map { Entry(Uri.fromFile(it), it.name, it.length(), it.lastModified(), location) }
-        val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED)
+        val cols = arrayOf(
+            MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.RELATIVE_PATH,
+        )
+        val folders = FolioNames.COPY_FOLDERS
         ctx.contentResolver.query(
             collection, cols,
-            "${MediaStore.MediaColumns.RELATIVE_PATH}=?", arrayOf(FolioNames.RELATIVE_PATH),
+            folders.joinToString(" OR ") { "${MediaStore.MediaColumns.RELATIVE_PATH}=?" }, folders.toTypedArray(),
             "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
         )?.use { c ->
             buildList {
-                while (c.moveToNext()) add(Entry(ContentUris.withAppendedId(collection, c.getLong(0)), c.getString(1), c.getLong(2), c.getLong(3) * 1000, location))
+                while (c.moveToNext()) add(
+                    Entry(
+                        ContentUris.withAppendedId(collection, c.getLong(0)), c.getString(1), c.getLong(2), c.getLong(3) * 1000,
+                        FolioNames.folderOf(c.getString(4)) ?: location,
+                    ),
+                )
             }
         }.orEmpty()
     }.getOrDefault(emptyList())
 
-    /** Whether [uri] is one of Folio's copies. */
-    fun owns(uri: Uri): Boolean = when (uri.scheme) {
-        "file" -> File(uri.path ?: "").parentFile == privateDir
-        "content" -> shared && uri.authority == MediaStore.AUTHORITY && runCatching {
+    /** Whether [uri] is one of MockOpen's copies (in Documents/MockOpen, or Documents/Folio from before the rename). */
+    fun owns(uri: Uri): Boolean = folderOf(uri) != null
+
+    /** The folder, as the user sees it, of the copy at [uri]; null if it isn't one of MockOpen's copies. */
+    fun folderOf(uri: Uri): String? = when (uri.scheme) {
+        "file" -> location.takeIf { File(uri.path ?: "").parentFile == privateDir }
+        "content" -> if (!shared || uri.authority != MediaStore.AUTHORITY) null else runCatching {
             ctx.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)?.use { c ->
-                c.moveToFirst() && c.getString(0) == FolioNames.RELATIVE_PATH
+                if (c.moveToFirst()) FolioNames.folderOf(c.getString(0)) else null
             }
-        }.getOrNull() == true
-        else -> false
+        }.getOrNull()
+        else -> null
     }
 
     /** Whether [uri] still exists and can be read. */

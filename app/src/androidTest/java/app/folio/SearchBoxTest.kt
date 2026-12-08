@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * Folio's search boxes (pdfbox, [PdfOps.extractText]) against Android's own `PdfRenderer.Page.searchText`
+ * MockOpen's search boxes (pdfbox, [PdfOps.extractText]) against Android's own `PdfRenderer.Page.searchText`
  * on the same page, in points of the page as shown. Fixture: `spike_d.pdf` from spike D (pages 1 to 6
  * have built-in rotation 0, 90, 180, 270, -90 and 450 with no CropBox; pages 7 to 12 the same with a
  * CropBox inset from the MediaBox). Needs Android 15 (API 35) for `searchText`.
@@ -23,7 +23,7 @@ import java.io.File
 @SdkSuppress(minSdkVersion = 35)
 class SearchBoxTest {
     companion object {
-        // Android rounds its boxes out to whole points, and Folio's box height is its own rule (0.7 x font
+        // Android rounds its boxes out to whole points, and MockOpen's box height is its own rule (0.7 x font
         // size above the baseline, 0.2 below), so letters below the line ("y", "g") stick out by up to 2.04 pt
         // on unrotated pages. The rotation bug was 3 to 11 pt.
         private const val TOLERANCE_PT = 2.5f

@@ -11,7 +11,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * Every colour Folio uses. Contrast checked (WCAG):
+ * Every colour MockOpen uses. Contrast checked (WCAG):
  *  Heading on Background 17.4:1, on Card 15.7:1
  *  Subtle on Background 7.1:1, on Card 6.4:1
  *  OnLime (#101217) on Lime 15.6:1
