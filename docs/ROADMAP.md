@@ -5,7 +5,7 @@ Decisions about later versions, recorded when they are made.
 ## Features from Artefact (reviewed 8 Dec 2026)
 
 Every feature of Artefact (github.com/Chethan616/Artefact, formerly ClearPDF), sorted into
-MockOpen's versions. **Nothing here is started.** Before any of it: spike G's fresh-photo scoring,
+MockOpen's versions. **v0.4 is released (see its section); nothing else here is started.** Before any of it: spike G's fresh-photo scoring,
 then the step (c) question round (`docs/REFACTOR_PLAN.md`).
 
 **Verdicts:**
@@ -25,6 +25,10 @@ blank pages, rotate, reorder, delete, duplicate, extract and insert pages, searc
 Order of work: **v0.4 → Quick Preview → v0.2 → v0.5 (after spike G) → v0.3.**
 
 ### 1. v0.4: Forms, security, sharing
+
+**Status (12 Dec 2026): released as 0.4.0** with every Must, plus flatten, export pages as images and
+file info. Not done yet: typed signature, certificate signing (Later), merge in one step, crop pages.
+Tests: `DocumentTest` (JVM) and `V04Test` (device, fixtures from `tools/fixtures/`).
 
 | Feature | Verdict | Hours | Depends on |
 |---|---|---|---|

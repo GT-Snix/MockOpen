@@ -75,6 +75,12 @@ import androidx.compose.material.icons.filled.Rectangle
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.SaveAs
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
@@ -193,6 +199,11 @@ fun Viewer(vm: EditorVM) {
     var query by remember { mutableStateOf("") }
     var hitIndex by remember { mutableIntStateOf(0) }
     var confirmClose by remember { mutableStateOf(false) }
+    var fieldEdit by remember { mutableStateOf<FieldView?>(null) }
+    var passwordDialog by remember { mutableStateOf(false) }
+    var compressDialog by remember { mutableStateOf(false) }
+    var compressWith by remember { mutableStateOf<Triple<Int, Int?, Boolean>?>(null) }
+    var info by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
 
     val currentPage by remember { derivedStateOf { listState.firstVisibleItemIndex } }
     val hitsByPage = remember(vm.hits) { vm.hits.groupBy({ it.pageKey }, { it.rects }) }
@@ -207,7 +218,16 @@ fun Viewer(vm: EditorVM) {
     val insertImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         if (uris.isNotEmpty()) vm.insertImages(uris, currentPage + 1)
     }
+    val saveSmaller = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val c = compressWith
+        compressWith = null
+        if (uri != null && c != null) vm.compress(uri, c.first, c.second, c.third)
+    }
+    val pictureFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { vm.exportPictures(it) }
+    }
     val doSave = { vm.save { saveAs.launch(vm.name) } }
+    val doc = vm.doc
 
     BackHandler {
         when {
@@ -279,6 +299,19 @@ fun Viewer(vm: EditorVM) {
                                     insertImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                 }
                                 MenuRow("Add blank page", Icons.AutoMirrored.Outlined.NoteAdd) { menu = false; vm.insertBlank(currentPage + 1) }
+                                HorizontalDivider()
+                                MenuRow(if (doc?.password != null) "Password: on" else "Add a password", Icons.Outlined.Lock) {
+                                    menu = false; passwordDialog = true
+                                }
+                                MenuRow("Make a smaller copy", Icons.Outlined.Compress) { menu = false; compressDialog = true }
+                                MenuRow("Save pages as pictures", Icons.Outlined.PhotoLibrary) { menu = false; pictureFolder.launch(null) }
+                                if (doc?.hasForm == true) {
+                                    MenuRow(
+                                        if (doc.flatten) "Flatten form on save: on" else "Flatten form on save: off",
+                                        if (doc.flatten) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                                    ) { menu = false; vm.changeFlatten(!doc.flatten) }
+                                }
+                                MenuRow("File info", Icons.Outlined.Info) { menu = false; vm.fileInfo { info = it } }
                                 MenuRow("Copy text of this page", Icons.Outlined.ContentCopy) {
                                     menu = false
                                     vm.pages.getOrNull(currentPage)?.let { p ->
@@ -386,6 +419,15 @@ fun Viewer(vm: EditorVM) {
                             onReplace = { vm.replaceAnnot(p.key, it) },
                             onRemove = { vm.removeAnnots(p.key, it) },
                             onSelect = { id -> selected = id?.let { p.key to it } },
+                            fields = doc?.fieldsOn(p).orEmpty(),
+                            onField = { f ->
+                                when {
+                                    f.spec.readOnly -> vm.say("${f.spec.label} can't be changed")
+                                    f.spec.kind == FieldKind.Check -> vm.setField(f.ref, if (f.on) "Off" else f.widget.onValue!!)
+                                    f.spec.kind == FieldKind.Radio -> vm.setField(f.ref, f.widget.onValue!!)
+                                    else -> fieldEdit = f
+                                }
+                            },
                             onTap = { pt, existing ->
                                 when (tool) {
                                     Tool.Text -> textEdit = TextEdit(p.key, existing?.let { (it as TextNote).at } ?: pt, existing as? TextNote)
@@ -446,6 +488,36 @@ fun Viewer(vm: EditorVM) {
             onDone = { vm.saveSignature(it); signPad = false; tool = Tool.Sign },
         )
     }
+
+    fieldEdit?.let { f ->
+        if (f.spec.kind == FieldKind.Choice) {
+            FieldChoiceDialog(f, onPick = { vm.setField(f.ref, it); fieldEdit = null }, onDismiss = { fieldEdit = null })
+        } else {
+            FieldTextDialog(f, onDone = { vm.setField(f.ref, it); fieldEdit = null }, onDismiss = { fieldEdit = null })
+        }
+    }
+
+    if (passwordDialog) {
+        PasswordDialog(
+            has = doc?.password != null,
+            onSet = { vm.changePassword(it); passwordDialog = false },
+            onRemove = { vm.changePassword(null); passwordDialog = false },
+            onDismiss = { passwordDialog = false },
+        )
+    }
+
+    if (compressDialog) {
+        CompressDialog(
+            onGo = { level, kb, gray ->
+                compressDialog = false
+                compressWith = Triple(level, kb, gray)
+                saveSmaller.launch(vm.name.removeSuffix(".pdf").removeSuffix(".PDF") + " (smaller).pdf")
+            },
+            onDismiss = { compressDialog = false },
+        )
+    }
+
+    info?.let { rows -> InfoDialog(rows) { info = null } }
 
     if (confirmClose) {
         AlertDialog(

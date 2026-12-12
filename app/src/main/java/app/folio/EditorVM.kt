@@ -32,6 +32,11 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     private val bitmaps = BitmapCache()
     private val pdfSources = PageSources { id, f, name -> PdfSource(id, f, name, bitmaps) }
     private val srcDir = File(app.cacheDir, "src").apply { deleteRecursively(); mkdirs() }
+    init {
+        // Files written for saving, printing, compressing and pictures. The print copy of a protected
+        // document has no password, so none of these outlive the app.
+        File(app.cacheDir, "out").deleteRecursively()
+    }
     private val slot = DocumentSlot()
     /** The open document, null on Home. */
     val doc: Document? get() = slot.doc
@@ -43,6 +48,10 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     /** A Recent entry MockOpen can no longer read; the UI offers to pick the file again. */
     var lostRecent by mutableStateOf<Library.Recent?>(null)
     var signature by mutableStateOf(loadSignature()); private set
+    /** A file that needs a password: the UI asks for it, then calls [unlock]. */
+    var askPassword by mutableStateOf<PasswordAsk?>(null); private set
+
+    data class PasswordAsk(val req: OpenRequest, val name: String, val wrong: Boolean)
 
     // The open document as the screens read it (they move to [doc] directly in the next step).
     val pages: List<PageRef> get() = doc?.pages ?: emptyList()
@@ -112,14 +121,16 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     // ---------- opening ----------
 
-    private suspend fun openDocument(title: String, uri: Uri?, unsaved: Boolean, fill: suspend (File) -> Unit): Document =
-        Document.open(pdfSources, srcDir, title, uri, unsaved, fill)
+    private suspend fun openDocument(
+        title: String, uri: Uri?, unsaved: Boolean, password: String? = null, fill: suspend (File) -> Unit,
+    ): Document = Document.open(pdfSources, srcDir, title, uri, unsaved, password, fill)
 
-    /** Makes [d] the open document; the one it replaces is closed. */
+    /** Makes [d] the open document; the one it replaces is closed. Its form fields are read in the background. */
     private fun show(d: Document) {
         slot.put(d)
         bitmaps.clear()
         organizing = false
+        viewModelScope.launch { d.readForms(PdfExtras::readForm) }
     }
 
     data class OpenRequest(val uri: Uri, val from: OpenFrom, val recent: Library.Recent? = null)
@@ -132,15 +143,29 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         if (isOpen && dirty) pendingOpen = req else open(req)
     }
 
-    fun open(req: OpenRequest) = work("Opening") {
+    fun open(req: OpenRequest) = open(req, null)
+
+    /** Tries again with the password the user typed. */
+    fun unlock(ask: PasswordAsk, password: String) { askPassword = null; open(ask.req, password) }
+
+    fun cancelPassword() { askPassword = null }
+
+    private fun open(req: OpenRequest, password: String?) = work("Opening") {
         pendingOpen = null
         val file = library.resolve(req.uri, req.from, req.recent) { busy = it }
         if (file.origin != null) busy = "Opening"
         val d = try {
-            openDocument(file.title, file.target, unsaved = false) { library.fetch(file.target, it) }
+            openDocument(file.title, file.target, unsaved = false, password) { f ->
+                library.fetch(file.target, f)
+                if (password != null) PdfExtras.decrypt(f, password)
+            }
         } catch (e: Library.NoAccess) {
             if (req.from == OpenFrom.Recent && req.recent != null) { lostRecent = req.recent; return@work }
             throw e
+        } catch (e: Document.Locked) {
+            askPassword = PasswordAsk(req, file.title, wrong = false); return@work
+        } catch (e: com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) {
+            askPassword = PasswordAsk(req, file.title, wrong = true); return@work
         }
         show(d)
         library.remember(file.target, file.title, file.origin)
@@ -176,7 +201,13 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     private suspend fun insert(at: Int, name: String, what: String, fill: suspend (File) -> Unit) {
         val d = doc ?: return
-        say("Added ${plural(d.insert(at, name, fill), what)}")
+        val n = try {
+            d.insert(at, name, fill)
+        } catch (e: Document.Locked) {
+            return say("$name has a password. Open it on its own, remove the password, then insert it.")
+        }
+        say("Added ${plural(n, what)}")
+        d.readForms(PdfExtras::readForm)
     }
 
     fun insertPdf(uri: Uri, at: Int) = work("Inserting") {
@@ -252,8 +283,75 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     fun exportForPrint(onReady: (File) -> Unit) = work("Preparing") {
         val d = doc ?: return@work
         val f = File(ctx.cacheDir, "out/print.pdf")
-        d.writeTo(f)
+        d.writeTo(f, withPassword = null) // the print service can't open a protected file; this copy stays private
         onReady(f)
+    }
+
+    // ---------- forms, password, compress, pictures, info ----------
+
+    fun setField(ref: FieldRef, value: String) { doc?.setField(ref, value) }
+
+    fun changePassword(p: String?) {
+        val d = doc ?: return
+        d.changePassword(p)
+        say(if (p == null) "The password will be removed when you save" else "The password will be set when you save")
+    }
+
+    fun changeFlatten(on: Boolean) { doc?.changeFlatten(on) }
+
+    /** Writes a smaller copy to [uri]. [targetKb] tries each level from light to strongest until the copy fits. */
+    fun compress(uri: Uri, level: Int, targetKb: Int?, gray: Boolean) = work("Making it smaller") {
+        val d = doc ?: return@work
+        val plain = File(ctx.cacheDir, "out/plain.pdf")
+        d.writeTo(plain, withPassword = null)
+        val before = plain.length()
+        val out = File(ctx.cacheDir, "out/smaller.pdf")
+        val levels = if (targetKb == null) listOf(PdfExtras.LEVELS[level]) else PdfExtras.LEVELS
+        var r: PdfExtras.Shrunk? = null
+        for (l in levels) {
+            r = withContext(Dispatchers.IO) { PdfExtras.compress(plain, out, l, gray, d.password) }
+            if (targetKb == null || r.bytes <= targetKb * 1000L) break
+        }
+        val res = r ?: return@work
+        library.writeTo(out, uri)
+        val name = library.displayName(uri)
+        say(when {
+            res.pictures == 0 -> "$name saved. It has no pictures to shrink, so it's about the same size (${size(res.bytes)})."
+            targetKb != null && res.bytes > targetKb * 1000L ->
+                "$name is ${size(res.bytes)}, the smallest MockOpen can make it (from ${size(before)})"
+            else -> "$name: ${size(before)} → ${size(res.bytes)}"
+        })
+        plain.delete(); out.delete()
+    }
+
+    /** Saves every page as a JPEG into the folder [tree], at 200 dpi, marks and form values included. */
+    fun exportPictures(tree: Uri) = work("Saving pictures") {
+        val d = doc ?: return@work
+        val f = File(ctx.cacheDir, "out/pictures.pdf")
+        d.writeTo(f, withPassword = null)
+        val base = d.name.removeSuffix(".pdf").removeSuffix(".PDF")
+        val n = withContext(Dispatchers.IO) { Pictures.write(ctx, f, tree, base) }
+        f.delete()
+        say("Saved ${plural(n, "picture")}")
+    }
+
+    /** The file's details for the File info sheet. */
+    fun fileInfo(onReady: (List<Pair<String, String>>) -> Unit) = work("Reading") {
+        val d = doc ?: return@work
+        val f = d.original ?: return@work
+        val rows = withContext(Dispatchers.IO) { PdfExtras.info(f) }.toMutableList()
+        rows.add(0, "Name" to d.name)
+        val fieldCount = d.fields.values.sumOf { it.size }
+        rows += "Size" to size(f.length())
+        rows += "Password" to if (d.password != null) "Yes" else "No"
+        rows += "Form fields" to if (fieldCount == 0) "None" else fieldCount.toString()
+        onReady(rows)
+    }
+
+    private fun size(b: Long): String = when {
+        b >= 1_000_000 -> String.format(Locale.US, "%.1f MB", b / 1e6)
+        b >= 1000 -> "${b / 1000} KB"
+        else -> "$b bytes"
     }
 
     // ---------- search & text ----------

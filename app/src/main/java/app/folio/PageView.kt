@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -67,6 +68,9 @@ fun PageView(
     onRemove: (Set<Long>) -> Unit = {},
     onSelect: (Long?) -> Unit = {},
     onTap: (Pt, Annot?) -> Unit = { _, _ -> },
+    /** Form fields on this page. They are drawn always and can be tapped with the View tool. */
+    fields: List<FieldView> = emptyList(),
+    onField: (FieldView) -> Unit = {},
 ) {
     val frame = PageFrame(page.w.toDouble(), page.h.toDouble(), applied = page.rot)
     val rot = frame.applied
@@ -97,6 +101,8 @@ fun PageView(
     val remove by rememberUpdatedState(onRemove)
     val select by rememberUpdatedState(onSelect)
     val tap by rememberUpdatedState(onTap)
+    val curFields by rememberUpdatedState(fields)
+    val fieldTap by rememberUpdatedState(onField)
 
     fun norm(o: Offset): Pt =
         frame.screenToMark(o.x.toDouble(), o.y.toDouble(), dw.toDouble()).let { Pt(it.x.toFloat(), it.y.toFloat()) }
@@ -122,7 +128,18 @@ fun PageView(
     }
 
     val gestures = when (tool) {
-        Tool.Hand -> Modifier
+        // A tap on a field. Nothing is consumed, so the page still scrolls and double-tap still zooms.
+        Tool.Hand -> if (fields.isEmpty()) Modifier else Modifier.pointerInput(tool, dw, rot) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                if (up.uptimeMillis - down.uptimeMillis > 500) return@awaitEachGesture
+                if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+                val p = norm(up.position)
+                val pad = 3f / cur.w
+                curFields.lastOrNull { it.widget.rect.contains(p, pad) }?.let { fieldTap(it) }
+            }
+        }
         Tool.Pen, Tool.Highlight -> Modifier.pointerInput(tool, dw, rot) {
             awaitEachGesture {
                 val down = awaitFirstDown()
@@ -224,6 +241,7 @@ fun PageView(
                     filterQuality = FilterQuality.Medium,
                 )
             }
+            for (f in fields) drawField(f, cw, ch, scale)
             for (r in hits) drawNRect(r, cw, ch, Color(0x66FFC400), BlendMode.Multiply)
             activeHit?.forEach { drawNRect(it, cw, ch, Color(0x99FF7A00), BlendMode.Multiply) }
 
@@ -299,6 +317,56 @@ fun DrawScope.drawAnnot(a: Annot, cw: Float, ch: Float, scale: Float) {
                 nc.rotate(-a.rot.toFloat(), x, y)
                 a.lines.forEachIndexed { i, line ->
                     nc.drawText(line, x, y + px * (TextMeasure.BASELINE + TextMeasure.LINE * i), textPaint)
+                }
+                nc.restore()
+            }
+        }
+    }
+}
+
+private val fieldTint = Color(0x1A2F6FEB)
+private val fieldLine = Color(0x662F6FEB)
+private val fieldInk = Color(0xFF111111)
+
+/**
+ * A form field: a light blue tint shows it can be filled. A value changed in MockOpen is drawn over a white
+ * box hiding the file's old value; saving writes it into the file, which then draws it itself.
+ */
+private fun DrawScope.drawField(f: FieldView, cw: Float, ch: Float, scale: Float) {
+    val r = f.widget.rect
+    val tl = Offset(r.l * cw, r.t * ch)
+    val sz = Size((r.r - r.l) * cw, (r.b - r.t) * ch)
+    if (f.changed) drawRect(Color.White, tl, sz)
+    if (!f.spec.readOnly) {
+        drawRect(fieldTint, tl, sz)
+        drawRect(fieldLine, tl, sz, style = Stroke(0.75f * scale))
+    }
+    if (!f.changed) return
+    when (f.spec.kind) {
+        FieldKind.Check -> if (f.on) {
+            val p = Path().apply {
+                moveTo(tl.x + sz.width * 0.2f, tl.y + sz.height * 0.52f)
+                lineTo(tl.x + sz.width * 0.42f, tl.y + sz.height * 0.75f)
+                lineTo(tl.x + sz.width * 0.8f, tl.y + sz.height * 0.25f)
+            }
+            drawPath(p, fieldInk, style = Stroke(sz.minDimension * 0.12f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        FieldKind.Radio -> if (f.on) drawCircle(fieldInk, sz.minDimension * 0.25f, Offset(tl.x + sz.width / 2, tl.y + sz.height / 2))
+        FieldKind.Text, FieldKind.Choice -> {
+            val text = f.shown
+            if (text.isEmpty()) return
+            synchronized(textPaint) {
+                val px = if (f.spec.multiline) 11f * scale else minOf(sz.height * 0.68f, 12f * scale)
+                textPaint.textSize = px
+                textPaint.color = android.graphics.Color.BLACK
+                val nc = drawContext.canvas.nativeCanvas
+                nc.save()
+                nc.clipRect(tl.x, tl.y, tl.x + sz.width, tl.y + sz.height)
+                val pad = 2f * scale
+                if (f.spec.multiline) {
+                    text.split('\n').forEachIndexed { i, line -> nc.drawText(line, tl.x + pad, tl.y + pad + px * (0.93f + 1.2f * i), textPaint) }
+                } else {
+                    nc.drawText(text, tl.x + pad, tl.y + sz.height / 2 + px * 0.35f, textPaint)
                 }
                 nc.restore()
             }

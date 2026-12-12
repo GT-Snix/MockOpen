@@ -54,14 +54,19 @@ object PdfOps {
 
     private fun load(f: File): PDDocument = PDDocument.load(f, MemoryUsageSetting.setupMixed(64L shl 20))
 
-    /** Writes [pages] (from any number of sources) into one new PDF, burning in the annotations. */
-    fun export(sources: Map<Int, PageSource>, pages: List<PageRef>, out: File) {
+    /**
+     * Writes [pages] (from any number of sources) into one new PDF, burning in the annotations. [opts] fills
+     * form fields, keeps the forms fillable (or flattens them) and sets a password.
+     */
+    fun export(sources: Map<Int, PageSource>, pages: List<PageRef>, out: File, opts: SaveOptions = SaveOptions()) {
         val docs = HashMap<Int, PDDocument>()
         val outDoc = PDDocument()
         try {
             var font: PDFont? = null
             for (p in pages) {
-                val src = docs.getOrPut(p.sourceId) { load(sources.getValue(p.sourceId).file) }
+                val src = docs.getOrPut(p.sourceId) {
+                    load(sources.getValue(p.sourceId).file).also { d -> opts.values[p.sourceId]?.let { PdfExtras.fill(d, it) } }
+                }
                 val sp = src.getPage(p.index)
                 val np = outDoc.importPage(sp)
                 val orig = PageFrame.normalize(sp.rotation)
@@ -71,6 +76,9 @@ object PdfOps {
                     drawAnnots(outDoc, np, sp.cropBox, orig, p.annots, font)
                 }
             }
+            PdfExtras.carryForms(outDoc, docs.values)
+            if (opts.flatten) outDoc.documentCatalog.acroForm?.flatten()
+            opts.password?.let { PdfExtras.protect(outDoc, it) }
             outDoc.save(out)
         } finally {
             runCatching { outDoc.close() }

@@ -77,6 +77,10 @@ On 12 Dec the first runs of c2 failed on `plain` only: the picker listed a `Docu
 left by `recent_flow.sh`, the script tapped it, and the save went there. `main` without c2 failed the same
 way. `capture.sh` now deletes MockOpen's copy of each fixture first; after that, 5 of 5 PASS.
 
+v0.4 (not a step) on top of c2: 5 of 5 PASS; open to first page 422 ms against `pre-refactor` 418 ms
+back to back. Reading forms in the background first raised PSS after open from 98 to 147 MB on
+`big200.pdf`; files Android 15+ reports as having no form are now skipped (99 MB).
+
 Each step (c) commit also passes `tools/baseline/recent_flow.sh` (debug build, emulator): opening by VIEW
 intent, force-stop, reopening from Recent (79c98bf); the copy in Documents/MockOpen and its reuse; and an
 old private copy moving with its size checked (e4f3177).

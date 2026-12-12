@@ -39,6 +39,10 @@ _Avoid_: page space, PDF coordinates
 One PDF open in MockOpen: its pages in their current order, the user's **Marks**, what can be undone, and whether there are changes not yet saved. There is at most one at a time; opening another file closes it.
 _Avoid_: file (when meaning what is open), editor
 
+**Form field**:
+A part of a PDF the file itself marks as fillable: a text box, a check box, a radio button or a list. Its value is stored in the file, unlike a **Mark**.
+_Avoid_: input, widget (a widget is one place a field shows on a page)
+
 **Library**:
 Everything MockOpen knows about where files are and how to reach them again: **Recent**, the **Copies**, and access to the files the user opened or saved.
 _Avoid_: storage, file manager, Folio files

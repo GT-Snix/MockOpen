@@ -92,6 +92,10 @@ fun App(vm: EditorVM) {
             )
         }
 
+        vm.askPassword?.let { ask ->
+            PasswordPrompt(ask, onDone = { vm.unlock(ask, it) }, onCancel = vm::cancelPassword)
+        }
+
         vm.busy?.let { label ->
             Box(
                 Modifier.fillMaxSize().background(Color(0x66000000))

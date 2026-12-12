@@ -29,6 +29,7 @@ class DocumentTest {
     private class FakeSources : PageSources {
         val opened = ArrayList<FakeSource>()
         override fun open(id: Int, file: File, name: String): PageSource {
+            if (file.readText() == "locked") throw SecurityException("Password required")
             val n = file.readText().toIntOrNull() ?: throw IllegalArgumentException("not a PDF")
             return FakeSource(id, file, n).also { opened += it }
         }
@@ -155,5 +156,91 @@ class DocumentTest {
         d.saved(newName = "B.pdf")
         assertFalse(d.dirty)
         assertEquals("B.pdf", d.name)
+    }
+
+    // ---------------------------------------------------------------- v0.4: password and forms
+
+    @Test fun aFileThatNeedsAPasswordIsLockedAndLeavesNothingBehind() {
+        try {
+            runBlocking { Document.open(fakes, dir(), "L.pdf", null, unsaved = false) { it.writeText("locked") } }
+            fail("expected Locked")
+        } catch (e: Document.Locked) {
+            assertFalse(e.wrong)
+        }
+        assertTrue(dir().listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun thePasswordItOpenedWithIsKeptAndChangingItIsAnEdit() {
+        val d = runBlocking { Document.open(fakes, dir(), "P.pdf", null, unsaved = false, password = "pw") { it.writeText("1") } }
+        assertEquals("pw", d.password)
+        assertFalse(d.dirty)
+        d.changePassword("pw")
+        assertFalse("the same password changes nothing", d.dirty)
+        d.changePassword(null)
+        assertNull(d.password)
+        assertTrue(d.dirty)
+    }
+
+    private fun field(name: String, kind: FieldKind, value: String, index: Int = 0, vararg on: String?) = FormField(
+        name, name, kind, value,
+        widgets = if (on.isEmpty()) listOf(Widget(index, NRect(0.1f, 0.1f, 0.5f, 0.2f))) else on.map { Widget(index, NRect(0.1f, 0.3f, 0.2f, 0.4f), it) },
+    )
+
+    private fun withForm(): Document {
+        val d = open(2)
+        runBlocking {
+            d.readForms { listOf(field("name", FieldKind.Text, "Ann"), field("size", FieldKind.Radio, "Off", 1, "small", "large")) }
+        }
+        return d
+    }
+
+    @Test fun formValuesAreUndoneAndRedoneWithTheMarks() {
+        val d = withForm()
+        val id = d.pages[0].sourceId
+        val name = FieldRef(id, "name")
+        assertTrue(d.hasForm)
+        assertFalse(d.dirty)
+        d.setField(name, "Ann")
+        assertFalse("setting the value it already has changes nothing", d.canUndo)
+        d.setField(name, "Bea")
+        d.rotate(setOf(d.pages[0].key), 90)
+        assertEquals("Bea", d.valueOf(name))
+        d.undo()
+        assertEquals("Bea", d.valueOf(name))
+        d.undo()
+        assertEquals("Ann", d.valueOf(name))
+        d.redo()
+        assertEquals("Bea", d.valueOf(name))
+        assertTrue(d.dirty)
+    }
+
+    @Test fun fieldsShowOnTheirOwnPageWithTheUsersValue() {
+        val d = withForm()
+        val id = d.pages[0].sourceId
+        assertEquals(listOf("name"), d.fieldsOn(d.pages[0]).map { it.spec.name })
+        val radio = d.fieldsOn(d.pages[1])
+        assertEquals(listOf("small", "large"), radio.map { it.widget.onValue })
+        assertFalse(radio.any { it.on || it.changed })
+        d.setField(FieldRef(id, "size"), "large")
+        val after = d.fieldsOn(d.pages[1])
+        assertEquals(listOf(false, true), after.map { it.on })
+        assertTrue(after.all { it.changed })
+    }
+
+    @Test fun insertedSourcesGetTheirFieldsReadToo() {
+        val d = withForm()
+        runBlocking {
+            d.insert(2, "more") { it.writeText("1") }
+            d.readForms { listOf(field("x", FieldKind.Check, "Off", 0, "Yes")) }
+        }
+        assertEquals(listOf("x"), d.fieldsOn(d.pages[2]).map { it.spec.name })
+        assertEquals(listOf("name"), d.fieldsOn(d.pages[0]).map { it.spec.name })
+    }
+
+    @Test fun flattenIsAChangeToSave() {
+        val d = withForm()
+        d.changeFlatten(true)
+        assertTrue(d.flatten)
+        assertTrue(d.dirty)
     }
 }

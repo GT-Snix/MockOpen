@@ -45,10 +45,14 @@ Documents/Folio and listed under "Folio files" on Home.
 
 ## Notes for later (not bugs yet)
 
-- **Password PDFs on Android 9 to 14 (v0.4):** PdfRenderer only takes a password from Android 15
-  (spike F). On older versions Folio has to decrypt the file with pdfbox into a private temporary copy to
-  show it. That copy must be deleted when the document closes and again on app start (in case Folio was
-  killed), and must never be in a backed-up or shared folder.
-- **Form fields and non-Latin text (v0.4):** fields that use the standard PDF fonts accept only Latin-1
-  text; "Zoë Ωmega" fails (spike F). Filling them with other scripts needs an embedded font added to the
-  form first.
+- **Password PDFs (done in v0.4):** on every Android version MockOpen decrypts the file with pdfbox into
+  its private `cache/src` copy, the same place every opened file goes. That copy is deleted when the
+  document closes, and the whole folder is cleared on app start, so a copy left by a killed app doesn't
+  stay. The unprotected copy made for printing (`cache/out`) is cleared on app start too. The app has
+  `allowBackup="false"`, so the cache is never backed up.
+- **Form fields and non-Latin text (v0.4, still open):** fields that use the standard PDF fonts accept
+  only Latin-1 text; "Zoë Ωmega" fails (spike F). MockOpen now refuses such a value at save with a message
+  naming the field. Filling them with other scripts needs an embedded font added to the form first.
+- **Reading forms on Android 9 to 14 (v0.4):** without PdfRenderer's form check (Android 15+) every opened
+  file is loaded by pdfbox once in the background to look for fields. On the 42 MB `big200.pdf` that adds
+  about 50 MB for a moment on Android 16 when the check is turned off; not measured on older versions.

@@ -27,6 +27,10 @@ class PdfSource(override val id: Int, override val file: File, val name: String,
     private val lock = Mutex()
     @Volatile private var closed = false
 
+    /** From Android 15 PdfRenderer knows whether the file has a form; before that it might. */
+    override val mayHaveForm: Boolean =
+        android.os.Build.VERSION.SDK_INT < 35 || renderer.pdfFormType != PdfRenderer.PDF_FORM_TYPE_NONE
+
     override val sizes: List<Pair<Float, Float>> = (0 until renderer.pageCount).map { i ->
         renderer.openPage(i).use { it.width.toFloat() to it.height.toFloat() }
     }
