@@ -125,6 +125,128 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     val isOpen get() = pages.isNotEmpty()
 
+    // ---------- text, code, Markdown and CSV files ----------
+
+    /** The open text, code or Markdown file, shown instead of Home (never together with a PDF). */
+    var text by mutableStateOf<TextDoc?>(null); private set
+    /** The open CSV file. */
+    var grid by mutableStateOf<GridDoc?>(null); private set
+    /** A file MockOpen can't show yet (Word, Excel, PowerPoint for now): its own screen offers Open with. */
+    data class Unsupported(val uri: Uri, val name: String, val kind: FileKind)
+    var unsupported by mutableStateOf<Unsupported?>(null)
+    /** A PDF just made from the open file, for the "Made a PDF" dialog. */
+    var madePdf by mutableStateOf<CopyFolder.Entry?>(null)
+
+    /** Whichever file is open has unsaved changes. */
+    val anyDirty: Boolean get() = (isOpen && dirty) || text?.dirty == true || grid?.dirty == true
+    val openName: String get() = text?.name ?: grid?.name ?: name
+
+    /** A new, empty text file (Create, then "Text file"). It is saved into Documents/MockOpen. */
+    fun newText(markdown: Boolean = false) {
+        if (anyDirty) return say("Save or close $openName first")
+        closeAll()
+        val title = (if (markdown) "Note " else "Text ") + SimpleDateFormat("d MMM yyyy", Locale.US).format(Date())
+        text = TextDoc(null, title + if (markdown) ".md" else ".txt", if (markdown) FileKind.Markdown else FileKind.Text, "", TextFormat.NEW)
+    }
+
+    /** Text shared from another app (not a file) opens as a new unsaved text. */
+    fun newTextFrom(shared: String, subject: String?) {
+        if (anyDirty) return say("Save or close $openName first")
+        closeAll()
+        val title = subject?.take(60)?.replace(Regex("[/\\\\:*?\"<>|]"), " ")?.trim()?.ifEmpty { null } ?: "Shared text"
+        text = TextDoc(null, "$title.txt", FileKind.Text, shared, TextFormat.NEW)
+    }
+
+    /** Opens a text-like file already resolved by [Library.resolve]. */
+    private suspend fun openText(target: Uri, title: String, kind: FileKind) {
+        val bytes = withContext(Dispatchers.IO) {
+            val bytes = library.sizeOf(Library.Recent(target.toString(), title)) ?: 0
+            if (bytes > TextCodec.OPEN_LIMIT) throw IOException("$title is too big to open as text (${size(bytes)})")
+            val f = File(ctx.cacheDir, "out/text.bin").apply { parentFile?.mkdirs() }
+            library.fetch(target, f)
+            f.readBytes().also { f.delete() }
+        }
+        val (body, format) = withContext(Dispatchers.Default) {
+            try { TextCodec.decode(bytes) } catch (e: TextCodec.NotText) { throw IOException("$title doesn't look like a text file") }
+        }
+        closeAll()
+        if (kind == FileKind.Csv) {
+            val sep = Csv.separator(body, title)
+            grid = GridDoc(target, title, withContext(Dispatchers.Default) { Csv.parse(body, sep) }, sep, format)
+        } else {
+            text = TextDoc(target, title, kind, body, format, readOnly = body.length > TextCodec.EDIT_LIMIT)
+            if (body.length > TextCodec.EDIT_LIMIT) say("$title is very long, so it opens read-only")
+        }
+    }
+
+    /** A file whose name and type don't say what it is: a PDF if it starts like one, text if it decodes as text. */
+    private suspend fun sniff(uri: Uri): FileKind = withContext(Dispatchers.IO) {
+        val head = runCatching { ctx.contentResolver.openInputStream(uri)?.use { i -> ByteArray(4096).let { b -> b.copyOf(maxOf(0, i.read(b))) } } }.getOrNull()
+            ?: return@withContext FileKind.Pdf // unreadable: the PDF path reports it properly
+        when {
+            String(head.copyOf(minOf(head.size, 1024)), Charsets.ISO_8859_1).contains("%PDF-") -> FileKind.Pdf
+            head.isNotEmpty() && runCatching { TextCodec.decode(head) }.isSuccess -> FileKind.Text
+            else -> FileKind.Other
+        }
+    }
+
+    private fun closeAll() {
+        if (isOpen) close()
+        text = null; grid = null; unsupported = null
+    }
+
+    /** Closes the open text or CSV file without saving. */
+    fun closeText() { text = null; grid = null; unsupported = null; library.reloadRecents(); refreshFiles() }
+
+    /**
+     * Saves the open text or CSV file over itself. A new file, or one MockOpen may not write to, is saved
+     * into Documents/MockOpen instead, and the editor carries on with that copy.
+     */
+    fun saveText(close: Boolean = false) = work("Saving") {
+        val t = text; val g = grid
+        val (name, bytes) = when {
+            t != null -> t.name to t.format.encode(t.value.text)
+            g != null -> g.name to g.format.encode(g.text())
+            else -> return@work
+        }
+        val uri = t?.uri ?: g?.uri
+        val f = File(ctx.cacheDir, "out/save.txt").apply { parentFile?.mkdirs(); writeBytes(bytes) }
+        val wroteOver = uri != null && library.replace(f, uri)
+        val at = if (wroteOver) uri!! else {
+            library.copyFolder.create(name) { out -> withContext(Dispatchers.IO) { f.inputStream().use { it.copyTo(out) } } }
+        }
+        f.delete()
+        val shown = library.displayName(at)
+        t?.apply { this.uri = at; this.name = shown; saved = value.text }
+        g?.apply { this.uri = at; this.name = shown; markSaved() }
+        library.remember(at, shown)
+        refreshFiles()
+        if (close) closeText()
+        say(when {
+            wroteOver -> "Saved"
+            uri == null -> "Saved $shown in ${library.copyFolder.location}"
+            else -> "MockOpen can't change the original, so it saved $shown in ${library.copyFolder.location}"
+        })
+    }
+
+    /** Writes the open text, Markdown or CSV file as a PDF into Documents/MockOpen. */
+    fun textToPdf() = work("Making PDF") {
+        val t = text; val g = grid
+        val name = (t?.name ?: g?.name ?: return@work).substringBeforeLast('.')
+        val f = File(ctx.cacheDir, "out/text.pdf").apply { parentFile?.mkdirs() }
+        withContext(Dispatchers.Default) {
+            when {
+                g != null -> TextPdf.table(g.rows, f)
+                t!!.kind == FileKind.Markdown -> TextPdf.markdown(Markdown.parse(t.value.text), f)
+                else -> TextPdf.text(t.value.text, code = t.kind == FileKind.Code, f)
+            }
+        }
+        val uri = library.copyFolder.create("$name.pdf") { out -> withContext(Dispatchers.IO) { f.inputStream().use { it.copyTo(out) } } }
+        f.delete()
+        library.refreshCopies()
+        madePdf = library.copies.firstOrNull { it.uri == uri } ?: CopyFolder.Entry(uri, library.displayName(uri), 0, System.currentTimeMillis(), library.copyFolder.location)
+    }
+
     fun say(m: String) { message = m }
 
     private fun work(label: String, block: suspend () -> Unit) = viewModelScope.launch {
@@ -202,7 +324,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     fun openRecent(r: Library.Recent) = requestOpen(OpenRequest(Uri.parse(r.uri), OpenFrom.Recent, r))
 
     private fun requestOpen(req: OpenRequest) {
-        if (isOpen && dirty) pendingOpen = req else open(req)
+        if (anyDirty) pendingOpen = req else open(req)
     }
 
     fun open(req: OpenRequest) = open(req, req.password)
@@ -216,6 +338,23 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         pendingOpen = null
         val file = library.resolve(req.uri, req.from, req.recent) { busy = it }
         if (file.origin != null) busy = "Opening"
+        val mime = runCatching { ctx.contentResolver.getType(file.target) }.getOrNull()
+        val kind = FileKind.of(file.title, mime).let { if (it == FileKind.Other) sniff(file.target) else it }
+        when (kind) {
+            FileKind.Pdf -> {}
+            FileKind.Text, FileKind.Code, FileKind.Markdown, FileKind.Csv -> {
+                try { openText(file.target, file.title, kind) } catch (e: Library.NoAccess) {
+                    if (req.from == OpenFrom.Recent && req.recent != null) { lostRecent = req.recent; return@work }
+                    throw e
+                }
+                library.remember(file.target, file.title, file.origin); refreshFiles(); return@work
+            }
+            else -> {
+                closeAll()
+                unsupported = Unsupported(file.target, file.title, kind)
+                library.remember(file.target, file.title, file.origin); refreshFiles(); return@work
+            }
+        }
         val d = try {
             openDocument(file.title, file.target, unsaved = false, password) { f ->
                 library.fetch(file.target, f)
@@ -229,6 +368,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         } catch (e: com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) {
             askPassword = PasswordAsk(req, file.title, wrong = true); return@work
         }
+        text = null; grid = null; unsupported = null
         show(d)
         library.remember(file.target, file.title, file.origin)
         refreshFiles()

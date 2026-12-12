@@ -105,7 +105,7 @@ class CopyFolder(private val ctx: Context) {
         val cr = ctx.contentResolver
         val uri = cr.insert(collection, ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(name))
             put(MediaStore.MediaColumns.RELATIVE_PATH, CopyNames.RELATIVE_PATH)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }) ?: throw IOException("Couldn't create a file in ${CopyNames.SHARED_FOLDER}")
@@ -123,4 +123,9 @@ class CopyFolder(private val ctx: Context) {
     fun delete(uri: Uri): Boolean = runCatching {
         if (uri.scheme == "file") File(uri.path!!).delete() else ctx.contentResolver.delete(uri, null, null) > 0
     }.getOrDefault(false)
+
+    /** The type MediaStore gets for a new copy. A type it doesn't know would make it add ".bin" to the name. */
+    private fun mimeOf(name: String): String =
+        android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            ?: "application/octet-stream"
 }

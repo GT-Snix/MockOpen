@@ -57,6 +57,9 @@ offer to open the link in the browser.
 
 **Status 13 Dec 2026:** step 1 shipped in v0.5.0 (scanner, combine, the new Home, Files, Tools and Settings
 from the user's designs). Text to PDF is left for step 2, where it comes with the text editor.
+Step 2 shipped in v0.6.0: text, code, Markdown and CSV open and edit, from the code editor, README.md and
+grid designs, and any of them can be saved as a PDF. "Open a file" takes every kind of file now. Kinds that
+aren't supported yet get the doc_unknown or doc_old_format screen with Open with.
 
 1. **Scanner**: camera pages, corner drag with an auto suggestion, filters Original / Auto colour /
    Grayscale / Whiteboard / Black and white, each with shadow removal; save as PDF or insert into a PDF.

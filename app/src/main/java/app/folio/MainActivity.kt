@@ -67,8 +67,9 @@ class MainActivity : ComponentActivity() {
 
     /** For a shortcut: back to Home, unless the open document has unsaved changes. */
     private fun toHome(): Boolean {
-        if (vm.isOpen && vm.dirty) { vm.say("Save or close ${vm.name} first"); return false }
+        if (vm.anyDirty) { vm.say("Save or close ${vm.openName} first"); return false }
         if (vm.isOpen) vm.close()
+        vm.closeText()
         return true
     }
 
@@ -81,7 +82,8 @@ class MainActivity : ComponentActivity() {
             ACTION_IMAGES -> if (toHome()) vm.homeAction = EditorVM.HomeAction.Images
             ACTION_BLANK -> if (toHome()) vm.newBlank()
             Intent.ACTION_SEND -> {
-                val uri = IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java) ?: return
+                val uri = IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)
+                if (uri == null) { i.getStringExtra(Intent.EXTRA_TEXT)?.let { vm.newTextFrom(it, i.getStringExtra(Intent.EXTRA_SUBJECT)) }; return }
                 if (i.type?.startsWith("image/") == true) vm.openImages(listOf(uri)) else vm.requestOpen(uri, OpenFrom.OtherApp)
             }
             Intent.ACTION_SEND_MULTIPLE -> {
@@ -97,6 +99,9 @@ fun App(vm: EditorVM) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Box(Modifier.fillMaxSize()) {
         when {
+            vm.text != null -> TextScreen(vm, vm.text!!)
+            vm.grid != null -> CsvScreen(vm, vm.grid!!)
+            vm.unsupported != null -> UnsupportedScreen(vm, vm.unsupported!!)
             vm.scan != null && !vm.isOpen -> ScanFlow(vm)
             vm.combine != null && !vm.isOpen -> CombineScreen(vm)
             !vm.isOpen -> Home(vm)
@@ -108,11 +113,13 @@ fun App(vm: EditorVM) {
             AlertDialog(
                 onDismissRequest = { vm.pendingOpen = null },
                 title = { Text("Discard changes?") },
-                text = { Text("${vm.name} has unsaved changes. Opening another file will lose them.") },
+                text = { Text("${vm.openName} has unsaved changes. Opening another file will lose them.") },
                 confirmButton = { TextButton(onClick = { vm.open(req) }) { Text("Discard and open") } },
                 dismissButton = { TextButton(onClick = { vm.pendingOpen = null }) { Text("Keep editing") } },
             )
         }
+
+        vm.madePdf?.let { MadePdfDialog(vm, it) }
 
         vm.askPassword?.let { ask ->
             PasswordPrompt(ask, onDone = { vm.unlock(ask, it) }, onCancel = vm::cancelPassword)

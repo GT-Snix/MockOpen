@@ -64,19 +64,34 @@ object CopyNames {
     fun folderOf(relativePath: String?): String? = relativePath?.takeIf { it in COPY_FOLDERS }?.removeSuffix("/")
     private const val MAX_NAME = 120
 
-    /** A file name for a copy of a document titled [title]: no path characters, ends in .pdf. */
-    fun copyName(title: String): String {
-        var base = title.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_").trim()
-        if (base.endsWith(".pdf", ignoreCase = true)) base = base.dropLast(4)
-        base = base.trim().trim('.').trim()
-        if (base.isEmpty()) base = "Document"
-        return base.take(MAX_NAME - 4) + ".pdf"
+    /** The extensions a copy keeps; any other name gets ".pdf", since PDFs are what MockOpen writes most. */
+    val KEPT = setOf(
+        "pdf", "txt", "log", "md", "markdown", "csv", "tsv", "json", "xml", "html", "htm", "css", "js", "ts", "tsx", "jsx",
+        "py", "kt", "kts", "java", "c", "h", "cpp", "hpp", "cs", "go", "rs", "rb", "php", "swift", "sh", "yaml", "yml",
+        "toml", "ini", "sql", "gradle", "docx", "doc", "odt", "rtf", "xlsx", "xls", "ods", "pptx", "ppt", "odp",
+        "jpg", "jpeg", "png", "webp",
+    )
+
+    /** "name.ext" split into ("name", "ext") when ext is one MockOpen keeps, else (name, "pdf"). */
+    private fun split(title: String): Pair<String, String> {
+        val dot = title.lastIndexOf('.')
+        val ext = if (dot >= 0) title.substring(dot + 1).lowercase() else ""
+        return if (ext in KEPT) title.substring(0, dot) to ext else title to "pdf"
     }
 
-    /** [name], or "Name (1).pdf", "Name (2).pdf"... whichever isn't in [taken]. */
+    /** A file name for a copy of a document titled [title]: no path characters; keeps a known extension, else ends in .pdf. */
+    fun copyName(title: String): String {
+        val clean = title.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_").trim()
+        var (base, ext) = split(clean)
+        base = base.trim().trim('.').trim()
+        if (base.isEmpty()) base = "Document"
+        return base.take(MAX_NAME - ext.length - 1) + "." + ext
+    }
+
+    /** [name], or "Name (1).ext", "Name (2).ext"... whichever isn't in [taken]. */
     fun unique(name: String, taken: Set<String>): String {
         if (name !in taken) return name
-        val base = name.removeSuffix(".pdf")
-        return generateSequence(1) { it + 1 }.map { "$base ($it).pdf" }.first { it !in taken }
+        val (base, ext) = split(name)
+        return generateSequence(1) { it + 1 }.map { "$base ($it).$ext" }.first { it !in taken }
     }
 }

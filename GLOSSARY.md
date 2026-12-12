@@ -71,3 +71,13 @@ _Avoid_: crop (a crop is a rectangle), detection (the user sees only corners)
 **Filter**:
 How a scanned page looks: Original, Auto, Grayscale, Whiteboard or B&W. Shadow removal is separate and applies under any filter.
 _Avoid_: effect, mode
+
+## Text files
+
+**Text file**:
+Any file MockOpen opens in its editor: plain text, code, Markdown or CSV. It is saved back as it came (same encoding and line endings), never as a PDF unless the user asks for one.
+_Avoid_: note (a Markdown note is one kind of text file), document (a document here is a PDF)
+
+**Save as PDF**:
+Writes a text file, a Markdown preview or a CSV's cells as a new PDF in Documents/MockOpen. The text file itself doesn't change.
+_Avoid_: export (in the UI, except the CSV bar's "Export", which does the same), convert

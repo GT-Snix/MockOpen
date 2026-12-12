@@ -62,12 +62,12 @@ val Shape16 = RoundedCornerShape(16.dp)
 
 /** Back arrow, title, an optional chip, and actions on the right. */
 @Composable
-fun TopBar(title: String, onBack: () -> Unit, chip: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
+fun TopBar(title: String, onBack: () -> Unit, chip: String? = null, small: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) {
     Column {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = Palette.Heading) }
             Spacer(Modifier.width(4.dp))
-            Text(title, color = Palette.Heading, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(10f, fill = false))
+            Text(title, color = Palette.Heading, fontSize = if (small) 18.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(10f, fill = false))
             if (chip != null) { Spacer(Modifier.width(10.dp)); Chip(chip) }
             Spacer(Modifier.weight(1f))
             actions()

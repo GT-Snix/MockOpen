@@ -1,12 +1,20 @@
 # MockOpen
 
-A small PDF app for Android, formerly called Folio (the app ID is still `app.folio`, so it updates Folio installs and keeps their files). I got tired of PDF viewers that are mostly ads, so this one just opens files, lets me mark them up, and saves them. No accounts, no ads, and it doesn't ask for internet access.
+A small PDF and document app for Android, formerly called Folio (the app ID is still `app.folio`, so it updates Folio installs and keeps their files). I got tired of PDF viewers that are mostly ads, so this one just opens files, lets me mark them up, and saves them. No accounts, no ads, and it doesn't ask for internet access.
 
 ## What it does
 
 - Opens any PDF from the file picker, Drive, Downloads, or "Open with" / "Share to" from other apps
 - Scan paper with the camera: take pages one after another with the phone's own camera app, drag the four corners (MockOpen suggests where the page is), turn a page that came out sideways, and pick a look: Original, Auto, Grayscale, Whiteboard or B&W, each with shadow removal. Reorder pages by holding and dragging, then save them as one PDF. No camera permission: the photo is taken by the camera app you already have
 - Combine up to 12 PDFs and pictures into one PDF, in the order you drag them into
+- Opens text, code, Markdown and CSV files too, and edits them:
+  - Code: line numbers, colours for about 20 languages, a row of the keys a phone keyboard hides (Tab, brackets, quotes), and the line and column you're on
+  - Find and replace, with undo by words rather than letters
+  - Markdown: a Preview / Edit switch. The preview shows headings, lists, tasks, quotes, code blocks, tables and links
+  - CSV: a spreadsheet-like grid. Tap a cell to edit it on the line above the grid, add or delete rows and columns, sort by a column (numbers by value, the header row stays on top), and find
+  - Saving writes the file back in the encoding and line endings it came in (UTF-8, UTF-16 or old Windows text, Windows or Unix line endings)
+  - Any of them can be saved as a PDF
+- Create a new text file or Markdown note, and send text from another app's Share menu to MockOpen to keep it as a text file
 - Home with your recent files, a Files tab with search and sort, a Tools tab, and Settings (default scan filter, shadow removal, signature, Quick Preview, clearing Recent)
 - Quick Preview: a PDF opened from WhatsApp, Gmail or a file manager shows in a card over that app, with the app behind it blurred on Android 12+. From the card: Open in MockOpen, Share, Print, Open with another app, or one tap into PDF apps you pin in Settings. Password files unlock right in the card. It can be turned off in Settings on Home
 - Smooth continuous scrolling, pinch or double-tap to zoom
@@ -45,7 +53,11 @@ Folio stay in Documents/Folio, and the app still lists and reuses them.
 ## Honest limits
 
 - The scanner's corner suggestion is a starting point. On a page that stands out from its desk it is usually right; on a white desk, with sheets overlapping, or with a hand over the page it often isn't, and you drag the corners. On 20 of my own photos of overlapping handwritten sheets it got about 12 right.
-- "Open a file" still opens PDFs only. Word, Excel, PowerPoint, text and code files are next (see docs/FILES_PLAN.md).
+- Word, Excel and PowerPoint files don't open yet. MockOpen shows what kind of file it is and offers Open with. They are the next steps (see docs/FILES_PLAN.md).
+- The code colours come from a simple pass over keywords, strings and comments, not a real parser, so unusual code can be coloured a bit wrong. It never changes the text.
+- Text files over 1 MB open read-only, and files over 8 MB don't open as text.
+- A CSV is shown as plain cells: no formulas, and nothing is worked out. "Export" makes a PDF of the cells as text in columns, not a drawn table.
+- If MockOpen can't write to a file it opened (some apps only let it read), Save puts a copy in Documents/MockOpen and says so.
 - Marks are burned into the page when you save. They stay editable while the file is open in MockOpen, but another app sees them as part of the page, not as separate annotations.
 - Added text uses the phone's Roboto font, so Latin, Greek and Cyrillic work. Scripts Roboto doesn't cover (Devanagari, Telugu, CJK) turn into "?" when saved.
 - Form fields that use the PDF's standard fonts only take Latin letters. Saving a name like "Zoë Ωmega" into one fails with a message saying so.
