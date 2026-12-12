@@ -284,7 +284,16 @@ private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = TextMeas
 
 fun DrawScope.drawAnnot(a: Annot, cw: Float, ch: Float, scale: Float) {
     when (a) {
-        is Ink -> {
+        is Ink -> if (a.fill) {
+            val path = Path().apply { fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd }
+            for (s in a.strokes) {
+                if (s.size < 3) continue
+                path.moveTo(s[0].x * cw, s[0].y * ch)
+                for (i in 1 until s.size) path.lineTo(s[i].x * cw, s[i].y * ch)
+                path.close()
+            }
+            drawPath(path, Color(a.color))
+        } else {
             val path = Path()
             for (s in a.strokes) {
                 if (s.isEmpty()) continue

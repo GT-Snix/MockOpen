@@ -107,13 +107,46 @@ fun TextDialog(
 fun SignatureDialog(onDismiss: () -> Unit, onDone: (EditorVM.Signature) -> Unit) {
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     val current = remember { mutableStateListOf<Offset>() }
+    var typing by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var font by remember { mutableStateOf(SignatureFont.Script) }
+    val typed = remember(name, font) { TypedSignature.make(name, font) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Your signature") },
         text = {
             Column {
-                BoxWithConstraints(
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                    Chip("Draw", !typing) { typing = false }
+                    Chip("Type", typing) { typing = true }
+                }
+                if (typing) {
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Your name") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                        SignatureFont.entries.forEach { f -> Chip(f.label, f == font) { font = f } }
+                    }
+                    Canvas(Modifier.fillMaxWidth().height(110.dp).clip(MaterialTheme.shapes.medium).background(Color.White)) {
+                        val sig = typed ?: return@Canvas
+                        val pad = 16.dp.toPx()
+                        val w = minOf(size.width - 2 * pad, (size.height - 2 * pad) / sig.aspect)
+                        val h = w * sig.aspect
+                        val x0 = (size.width - w) / 2; val y0 = (size.height - h) / 2
+                        val path = Path().apply { fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd }
+                        sig.strokes.forEach { c ->
+                            path.moveTo(x0 + c[0].x * w, y0 + c[0].y * h)
+                            c.drop(1).forEach { path.lineTo(x0 + it.x * w, y0 + it.y * h) }
+                            path.close()
+                        }
+                        drawPath(path, Color(0xFF1B1B1B))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Uses the phone's own fonts. The letters are saved as shapes, so it looks the same in every app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else BoxWithConstraints(
                     Modifier.fillMaxWidth().height(190.dp).clip(MaterialTheme.shapes.medium).background(Color.White),
                 ) {
                     Canvas(
@@ -145,16 +178,19 @@ fun SignatureDialog(onDismiss: () -> Unit, onDone: (EditorVM.Signature) -> Unit)
                         drawPath(path, Color(0xFF1B1B1B), style = Stroke(5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Sign with your finger. It's saved only on this phone.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (!typing) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Sign with your finger. It's saved only on this phone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(enabled = strokes.isNotEmpty(), onClick = {
+            if (typing) TextButton(enabled = typed != null, onClick = { typed?.let(onDone) }) { Text("Use") }
+            else TextButton(enabled = strokes.isNotEmpty(), onClick = {
                 val all = strokes.flatten()
                 val l = all.minOf { it.x }; val t = all.minOf { it.y }
                 val w = (all.maxOf { it.x } - l).coerceAtLeast(1f)
@@ -164,9 +200,19 @@ fun SignatureDialog(onDismiss: () -> Unit, onDone: (EditorVM.Signature) -> Unit)
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { strokes.clear() }) { Text("Clear") }
+                if (!typing) TextButton(onClick = { strokes.clear() }) { Text("Clear") }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
     )
+}
+
+@Composable
+private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(MaterialTheme.shapes.small)
+            .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) { Text(label, fontSize = 14.sp) }
 }

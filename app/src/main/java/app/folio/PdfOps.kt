@@ -137,7 +137,17 @@ object PdfOps {
                 cs.saveGraphicsState()
                 val c = rgb(a.color)
                 when (a) {
-                    is Ink -> {
+                    is Ink -> if (a.fill) {
+                        cs.setNonStrokingColor(c[0], c[1], c[2])
+                        for (s in a.strokes) {
+                            if (s.size < 3) continue
+                            val p0 = map(s[0].x, s[0].y)
+                            cs.moveTo(p0[0], p0[1])
+                            for (i in 1 until s.size) map(s[i].x, s[i].y).let { cs.lineTo(it[0], it[1]) }
+                            cs.closePath()
+                        }
+                        cs.fillEvenOdd()
+                    } else {
                         if (a.highlighter) {
                             val gs = PDExtendedGraphicsState()
                             gs.strokingAlphaConstant = 0.4f

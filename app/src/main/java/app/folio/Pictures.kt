@@ -12,8 +12,22 @@ import java.io.IOException
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** Pages to JPEG files in a folder the user picked. */
+/** Pages to pictures: JPEG files in a folder the user picked, or one page for the clipboard. */
 object Pictures {
+    /** Page [index] of [pdf] as a white-backed bitmap whose longer side is at most [maxSide] pixels. */
+    fun render(pdf: File, index: Int, maxSide: Int): Bitmap =
+        ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { r ->
+                r.openPage(index).use { page ->
+                    val f = maxSide.toFloat() / max(page.width, page.height)
+                    val bmp = Bitmap.createBitmap((page.width * f).roundToInt().coerceAtLeast(1), (page.height * f).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bmp
+                }
+            }
+        }
+
     private const val DPI = 200f
     private const val MAX_SIDE = 4000
 

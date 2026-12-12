@@ -1,5 +1,7 @@
 package app.folio
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.outlined.Settings
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -89,6 +91,17 @@ fun Home(vm: EditorVM) {
     }
     val snack = rememberMessages(vm)
     var deleting by remember { mutableStateOf<CopyFolder.Entry?>(null) }
+    var previewSettings by remember { mutableStateOf(false) }
+
+    // A home-screen shortcut asked for a picker.
+    LaunchedEffect(vm.homeAction) {
+        when (vm.homeAction) {
+            EditorVM.HomeAction.Open -> openPdf.launch(arrayOf("application/pdf"))
+            EditorVM.HomeAction.Images -> pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            null -> {}
+        }
+        vm.homeAction = null
+    }
 
     Box(Modifier.fillMaxSize().background(Palette.Background).windowInsetsPadding(WindowInsets.safeDrawing)) {
         LazyColumn(
@@ -96,12 +109,17 @@ fun Home(vm: EditorVM) {
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 40.dp, bottom = 24.dp),
         ) {
             item {
-                Text(
-                    "MockOpen",
-                    style = Type.Display,
-                    color = Palette.Heading,
-                    modifier = Modifier.semantics { heading() },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "MockOpen",
+                        style = Type.Display,
+                        color = Palette.Heading,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                    )
+                    IconButton(onClick = { previewSettings = true }) {
+                        Icon(Icons.Outlined.Settings, "Settings", tint = Palette.Subtle)
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Text("Read, mark up and make PDFs.", style = Type.Tagline, color = Palette.Subtle)
                 Spacer(Modifier.height(32.dp))
@@ -187,6 +205,7 @@ fun Home(vm: EditorVM) {
             )
         }
     }
+    if (previewSettings) QuickPreviewSettings { previewSettings = false }
 }
 
 /**

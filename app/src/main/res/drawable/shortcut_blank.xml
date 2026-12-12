@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home-screen shortcut icon: MockOpen's lime circle with a dark glyph. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFD5F669" android:pathData="M24,0a24,24 0 1,0 0.01,0z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF101217" android:strokeWidth="2.2"
+        android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M17,13 L27,13 L32,18 L32,35 L17,35 Z M27,13 L27,18 L32,18 M24.5,22 L24.5,30 M20.5,26 L28.5,26" />
+</vector>

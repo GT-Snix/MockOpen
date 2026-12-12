@@ -5,11 +5,14 @@ A small PDF app for Android, formerly called Folio (the app ID is still `app.fol
 ## What it does
 
 - Opens any PDF from the file picker, Drive, Downloads, or "Open with" / "Share to" from other apps
+- Quick Preview: a PDF opened from WhatsApp, Gmail or a file manager shows in a card over that app, with the app behind it blurred on Android 12+. From the card: Open in MockOpen, Share, Print, Open with another app, or one tap into PDF apps you pin in Settings. Password files unlock right in the card. It can be turned off in Settings on Home
 - Smooth continuous scrolling, pinch or double-tap to zoom
 - Pen, highlighter, text, boxes, and a white "cover" tool for hiding or replacing text
-- Draw your signature once and stamp it anywhere
+- Draw your signature once and stamp it anywhere, or type your name in a script, classic or plain style. Typed signatures are saved as letter shapes, so they look the same in every PDF app
 - Select a mark to move, edit or delete it, with undo and redo for everything
 - Search inside the document
+- Copy a page to the clipboard as a picture, to paste into a chat or a document
+- Home-screen shortcuts (long-press the icon): Open PDF, Images to PDF, Blank PDF
 - Page organizer: rotate, reorder, duplicate, delete, extract pages to a new PDF
 - Insert pages from another PDF, from photos, or blank pages
 - Turn a set of photos into a PDF

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press MockOpen's icon on the home screen. MainActivity.handle() reads the actions. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_open"
+        android:shortcutShortLabel="@string/shortcut_open">
+        <intent
+            android:action="app.folio.action.OPEN"
+            android:targetPackage="app.folio"
+            android:targetClass="app.folio.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="images"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_images"
+        android:shortcutShortLabel="@string/shortcut_images">
+        <intent
+            android:action="app.folio.action.IMAGES"
+            android:targetPackage="app.folio"
+            android:targetClass="app.folio.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="blank"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_blank"
+        android:shortcutShortLabel="@string/shortcut_blank">
+        <intent
+            android:action="app.folio.action.BLANK"
+            android:targetPackage="app.folio"
+            android:targetClass="app.folio.MainActivity" />
+    </shortcut>
+</shortcuts>

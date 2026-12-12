@@ -3,5 +3,12 @@
     <style name="Theme.MockOpen" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#101217</item>
     </style>
+    <!-- Quick Preview: a see-through window, so the app that opened the file stays visible behind the card. -->
+    <style name="Theme.MockOpen.Preview" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+    </style>
     <color name="icon_bg">#101217</color>
 </resources>

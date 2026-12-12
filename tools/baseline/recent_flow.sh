@@ -7,6 +7,7 @@
 #     file again from the other app reuses the copy instead of making "plain (1).pdf".
 #  3. e4f3177: a private copy left by an earlier version (filesDir/recents) moves to Documents/MockOpen with
 #     the same size, its Recent entry follows it, and the private file is deleted.
+#  4. Quick Preview hands a file to the full viewer, which keeps it.
 set -e
 abspath() { case "$1" in /*) echo "$1";; *) echo "$PWD/$1";; esac; }
 APK=$(abspath "$1")
@@ -88,6 +89,24 @@ tap_text "old.pdf" >/dev/null 2>&1
 wait_text "1 / 2" 20; check $? "the moved copy opens from Recent"
 adb shell am force-stop app.folio
 adb shell rm -f /data/local/tmp/old.pdf /data/local/tmp/folio.xml
+
+# 4. Quick Preview: a PDF from another app shows in the card; "Open in MockOpen" hands it to the full
+#    viewer, which keeps the copy, so it still opens from Recent once the other app's grant is gone.
+adb shell pm clear app.folio >/dev/null
+adb shell rm -rf /sdcard/Documents/MockOpen
+adb shell am start -W -a android.intent.action.VIEW -t application/pdf -d "content://media/external/file/$id" \
+  --grant-read-uri-permission -n app.folio/.QuickPreviewActivity >/dev/null
+wait_text "Open in MockOpen" 15; check $? "Quick Preview shows the card"
+wait_text "2 pages · 2 KB" 10; check $? "the card names the pages and size"
+tap_text "Open in MockOpen" >/dev/null 2>&1
+wait_text "1 / 2" 20; check $? "Open in MockOpen opens the full viewer"
+copies=$(adb shell ls /sdcard/Documents/MockOpen 2>/dev/null | tr -d '\r')
+[ "$copies" = "plain.pdf" ]; check $? "the viewer kept a copy (found: $copies)"
+adb shell am force-stop app.folio
+adb shell am start -W -n app.folio/.MainActivity >/dev/null
+tap_text "plain.pdf" >/dev/null 2>&1
+wait_text "1 / 2" 20; check $? "it reopens from Recent after force-stop"
+adb shell am force-stop app.folio
 
 echo "recent flow: $fails failed"
 [ "$fails" = 0 ]

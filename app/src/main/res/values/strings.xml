@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home-screen shortcuts (long-press the app icon). Short labels: launchers cut them at about 10 characters. -->
+    <string name="shortcut_open">Open PDF</string>
+    <string name="shortcut_images">Images to PDF</string>
+    <string name="shortcut_blank">Blank PDF</string>
+</resources>

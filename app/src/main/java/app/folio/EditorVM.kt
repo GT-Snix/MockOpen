@@ -53,6 +53,10 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     data class PasswordAsk(val req: OpenRequest, val name: String, val wrong: Boolean)
 
+    /** A home-screen shortcut asked Home to start a picker. Home clears it once it has. */
+    enum class HomeAction { Open, Images }
+    var homeAction by mutableStateOf<HomeAction?>(null)
+
     // The open document as the screens read it (they move to [doc] directly in the next step).
     val pages: List<PageRef> get() = doc?.pages ?: emptyList()
     val name: String get() = doc?.name ?: "Untitled.pdf"
@@ -133,9 +137,10 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { d.readForms(PdfExtras::readForm) }
     }
 
-    data class OpenRequest(val uri: Uri, val from: OpenFrom, val recent: Library.Recent? = null)
+    /** [password] is one the user already typed for this file (in Quick Preview). */
+    data class OpenRequest(val uri: Uri, val from: OpenFrom, val recent: Library.Recent? = null, val password: String? = null)
 
-    fun requestOpen(uri: Uri, from: OpenFrom) = requestOpen(OpenRequest(uri, from))
+    fun requestOpen(uri: Uri, from: OpenFrom, password: String? = null) = requestOpen(OpenRequest(uri, from, password = password))
 
     fun openRecent(r: Library.Recent) = requestOpen(OpenRequest(Uri.parse(r.uri), OpenFrom.Recent, r))
 
@@ -143,7 +148,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         if (isOpen && dirty) pendingOpen = req else open(req)
     }
 
-    fun open(req: OpenRequest) = open(req, null)
+    fun open(req: OpenRequest) = open(req, req.password)
 
     /** Tries again with the password the user typed. */
     fun unlock(ask: PasswordAsk, password: String) { askPassword = null; open(ask.req, password) }
@@ -335,6 +340,24 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         say("Saved ${plural(n, "picture")}")
     }
 
+    /** Puts page [key] on the clipboard as a PNG (2000 pixels on its longer side), marks and fields included. */
+    fun copyPagePicture(key: Long) = work("Copying") {
+        val d = doc ?: return@work
+        val dir = File(ctx.cacheDir, "clip").apply { deleteRecursively(); mkdirs() }
+        val pdf = File(dir, "page.pdf")
+        d.writeTo(pdf, setOf(key), withPassword = null)
+        val png = File(dir, "${d.name.removeSuffix(".pdf").removeSuffix(".PDF")}-page.png")
+        withContext(Dispatchers.IO) {
+            val bmp = Pictures.render(pdf, 0, 2000)
+            try { png.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } finally { bmp.recycle() }
+            pdf.delete()
+        }
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", png)
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newUri(ctx.contentResolver, "Page", uri))
+        say("Page copied as a picture")
+    }
+
     /** The file's details for the File info sheet. */
     fun fileInfo(onReady: (List<Pair<String, String>>) -> Unit) = work("Reading") {
         val d = doc ?: return@work
@@ -370,8 +393,8 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     // ---------- signature ----------
 
-    /** Signature strokes normalised to their own box; aspect = height / width. */
-    data class Signature(val strokes: List<List<Pt>>, val aspect: Float)
+    /** Signature strokes normalised to their own box; aspect = height / width. [fill]: a typed one, outlines to fill. */
+    data class Signature(val strokes: List<List<Pt>>, val aspect: Float, val fill: Boolean = false)
 
     private fun loadSignature(): Signature? = runCatching {
         val o = JSONObject(prefs.getString("signature", null) ?: return null)
@@ -379,13 +402,13 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         Signature((0 until s.length()).map { i ->
             val a = s.getJSONArray(i)
             (0 until a.length() / 2).map { Pt(a.getDouble(it * 2).toFloat(), a.getDouble(it * 2 + 1).toFloat()) }
-        }, o.getDouble("a").toFloat())
+        }, o.getDouble("a").toFloat(), o.optBoolean("f", false))
     }.getOrNull()
 
     fun saveSignature(sig: Signature) {
         val s = JSONArray()
         sig.strokes.forEach { st -> s.put(JSONArray().apply { st.forEach { put(it.x.toDouble()); put(it.y.toDouble()) } }) }
-        prefs.edit().putString("signature", JSONObject().put("s", s).put("a", sig.aspect.toDouble()).toString()).apply()
+        prefs.edit().putString("signature", JSONObject().put("s", s).put("a", sig.aspect.toDouble()).put("f", sig.fill).toString()).apply()
         signature = sig
     }
 

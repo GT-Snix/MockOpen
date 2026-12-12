@@ -55,6 +55,8 @@ data class Ink(
     override val color: Int,
     val width: Float,
     val highlighter: Boolean = false,
+    /** The strokes are closed outlines to fill (even-odd), not lines: a typed signature's letters. */
+    val fill: Boolean = false,
 ) : Annot {
     override fun bounds(pw: Float, ph: Float): NRect {
         var l = Float.MAX_VALUE; var t = Float.MAX_VALUE

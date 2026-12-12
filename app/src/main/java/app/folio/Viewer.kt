@@ -312,6 +312,10 @@ fun Viewer(vm: EditorVM) {
                                     ) { menu = false; vm.changeFlatten(!doc.flatten) }
                                 }
                                 MenuRow("File info", Icons.Outlined.Info) { menu = false; vm.fileInfo { info = it } }
+                                MenuRow("Copy this page as a picture", Icons.Outlined.Image) {
+                                    menu = false
+                                    vm.pages.getOrNull(currentPage)?.let { vm.copyPagePicture(it.key) }
+                                }
                                 MenuRow("Copy text of this page", Icons.Outlined.ContentCopy) {
                                     menu = false
                                     vm.pages.getOrNull(currentPage)?.let { p ->
@@ -550,6 +554,7 @@ private fun placeSignature(sig: EditorVM.Signature, at: Pt, page: PageRef, style
         },
         style.color,
         style.width,
+        fill = sig.fill,
     )
 }
 
@@ -699,7 +704,7 @@ private fun SearchBar(
     }
 }
 
-private fun print(ctx: Context, name: String, file: File) {
+internal fun print(ctx: Context, name: String, file: File) {
     val pm = ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager
     pm.print(name, object : PrintDocumentAdapter() {
         override fun onLayout(

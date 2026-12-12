@@ -33,6 +33,15 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** The password Quick Preview unlocked the file with, so the full viewer doesn't ask again. */
+        const val EXTRA_PASSWORD = "app.folio.password"
+        // Home-screen shortcuts (res/xml/shortcuts.xml)
+        const val ACTION_OPEN = "app.folio.action.OPEN"
+        const val ACTION_IMAGES = "app.folio.action.IMAGES"
+        const val ACTION_BLANK = "app.folio.action.BLANK"
+    }
+
     private val vm: EditorVM by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,10 +65,21 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
+    /** For a shortcut: back to Home, unless the open document has unsaved changes. */
+    private fun toHome(): Boolean {
+        if (vm.isOpen && vm.dirty) { vm.say("Save or close ${vm.name} first"); return false }
+        if (vm.isOpen) vm.close()
+        return true
+    }
+
     private fun handle(i: Intent?) {
         i ?: return
         when (i.action) {
-            Intent.ACTION_VIEW -> i.data?.let { vm.requestOpen(it, OpenFrom.OtherApp) }
+            // From Quick Preview's "Open in MockOpen" (and the Recent-flow check, which calls MainActivity directly).
+            Intent.ACTION_VIEW -> i.data?.let { vm.requestOpen(it, OpenFrom.OtherApp, i.getStringExtra(EXTRA_PASSWORD)) }
+            ACTION_OPEN -> if (toHome()) vm.homeAction = EditorVM.HomeAction.Open
+            ACTION_IMAGES -> if (toHome()) vm.homeAction = EditorVM.HomeAction.Images
+            ACTION_BLANK -> if (toHome()) vm.newBlank()
             Intent.ACTION_SEND -> {
                 val uri = IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java) ?: return
                 if (i.type?.startsWith("image/") == true) vm.openImages(listOf(uri)) else vm.requestOpen(uri, OpenFrom.OtherApp)

@@ -1,0 +1,71 @@
+package app.folio
+
+import android.graphics.Bitmap
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Typed signatures (letter outlines filled into the PDF) and pages rendered for the clipboard. */
+@RunWith(AndroidJUnit4::class)
+class SignatureAndPictureTest {
+    companion object {
+        private val ctx get() = InstrumentationRegistry.getInstrumentation().targetContext
+        private lateinit var dir: File
+
+        @BeforeClass @JvmStatic fun setUp() {
+            PdfOps.init(ctx)
+            dir = File(ctx.cacheDir, "sig").apply { deleteRecursively(); mkdirs() }
+        }
+    }
+
+    private class FileSource(override val id: Int, override val file: File) : PageSource {
+        override val sizes = listOf(595f to 842f)
+        override suspend fun render(index: Int, widthPx: Int): Bitmap? = null
+        override fun close() {}
+    }
+
+    @Test fun everyFontGivesOutlinesInsideTheirBox() {
+        for (f in SignatureFont.entries) {
+            val s = TypedSignature.make("Ann Lee", f)!!
+            assertTrue(s.fill)
+            assertTrue("${f.label}: ${s.strokes.size} outlines", s.strokes.size >= 8)
+            assertTrue("${f.label} is wider than tall", s.aspect in 0.05f..0.6f)
+            assertTrue(s.strokes.flatten().all { it.x in -0.01f..1.01f && it.y in -0.01f..1.01f })
+        }
+        assertNull(TypedSignature.make("   ", SignatureFont.Script))
+    }
+
+    /** The signature is placed in the middle third of an A4 page, saved, and drawn again from the file. */
+    @Test fun aTypedSignatureIsFilledInTheSavedPdf() {
+        val blank = File(dir, "blank.pdf"); PdfOps.blankPdf(blank)
+        val sig = TypedSignature.make("Zoe", SignatureFont.Plain)!!
+        val w = 0.4f; val h = w * sig.aspect * 595f / 842f
+        val ink = Ink(1, sig.strokes.map { c -> c.map { Pt(0.3f + it.x * w, 0.45f + it.y * h) } }, 0xFF000000.toInt(), 1f, fill = true)
+        val out = File(dir, "signed.pdf")
+        PdfOps.export(mapOf(1 to FileSource(1, blank)), listOf(PageRef(1, 1, 0, 595f, 842f, annots = listOf(ink))), out)
+        val bmp = Pictures.render(out, 0, 1190)
+        var dark = 0
+        val x0 = (0.3f * bmp.width).toInt(); val x1 = (0.7f * bmp.width).toInt()
+        val y0 = (0.45f * bmp.height).toInt(); val y1 = ((0.45f + h) * bmp.height).toInt()
+        for (y in y0 until y1) for (x in x0 until x1) if ((bmp.getPixel(x, y) and 0xFF) < 100) dark++
+        val area = (x1 - x0) * (y1 - y0)
+        // filled letters cover a good part of their box; outlines alone would be a few percent
+        assertTrue("dark $dark of $area", dark > area * 0.12)
+        var outside = 0
+        for (y in 0 until y0 - 4) for (x in 0 until bmp.width) if ((bmp.getPixel(x, y) and 0xFF) < 100) outside++
+        assertEquals(0, outside)
+    }
+
+    @Test fun aPagePictureKeepsTheShapeOfThePage() {
+        val blank = File(dir, "a4.pdf"); PdfOps.blankPdf(blank)
+        val bmp = Pictures.render(blank, 0, 2000)
+        assertEquals(2000, bmp.height)
+        assertEquals(1413f, bmp.width.toFloat(), 2f)
+    }
+}

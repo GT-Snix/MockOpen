@@ -47,6 +47,9 @@ Tests: `DocumentTest` (JVM) and `V04Test` (device, fixtures from `tools/fixtures
 
 ### 2. Quick Preview
 
+**Status (12 Dec 2026): done** with both Musts and both Shoulds, plus pinned PDF apps on the card (from
+Artefact's 10 Dec changes, below). Checked by `tools/baseline/recent_flow.sh` step 4.
+
 A card that floats over WhatsApp, Gmail or a file manager when a PDF is opened from there, with
 "Open in MockOpen" to continue in the full viewer.
 
@@ -125,6 +128,24 @@ Starts only when spike G passes on the fresh photos.
 | v0.3 | 50 | 22 | 60 |
 | Not in a version | – | – | 6 |
 | **All** | **187** | **79** | **132** |
+
+## Artefact again (reviewed 12 Dec 2026)
+
+Artefact moved to github.com/ArtefactApp/Artefact and merged about 20 changes on 10 Dec. Studied for
+behaviour only; MockOpen's code is its own.
+
+| Feature | Verdict | Where |
+|---|---|---|
+| Typed signature (name in a script, serif or sans style) | Should | **Done 12 Dec.** Letters become filled outlines (`TypedSignature.kt`), so no font goes into the PDF |
+| Choose which apps appear on the Quick Preview card | Should | **Done 12 Dec**, in Settings on Home |
+| Copy a page as a picture | Should | **Done 12 Dec** (More menu) |
+| Home-screen shortcuts | Should | **Done 12 Dec**: Open PDF, Images to PDF, Blank PDF |
+| Export highlights and underlines as TXT or Markdown | Later | v0.3: needs marks stored as real annotations |
+| Add web and page links while editing | Later | after v0.2's following links |
+| Several PDFs open at once, in tabs | Drop | one document at a time is a deliberate choice (`GLOSSARY.md`, Document) |
+| Link previews in notes and selected text | Drop | needs the internet permission MockOpen doesn't have |
+| QR codes, Excel column resizing, to-do archive, notes library export | Drop | not PDF tools |
+| Home folder filter, faster Home menus | Drop | Home has no folders; nothing to speed up |
 
 ## TIFF support (decide in v0.5)
 
