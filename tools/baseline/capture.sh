@@ -20,6 +20,8 @@ for spec in plain:0:0 rotate90:0:0 cropbox:0:0 marks:0:1 rotated-marks:1:1; do
   echo "== $name"
   adb shell pm clear app.folio >/dev/null
   adb shell rm -f "/sdcard/Download/$name.pdf"
+  # Copies left in Documents/MockOpen by other checks show up in the picker under the same name.
+  adb shell rm -f "/sdcard/Documents/MockOpen/$name.pdf" "/sdcard/Documents/Folio/$name.pdf"
   adb push "$FX/$name.pdf" "/sdcard/Download/$name.pdf" >/dev/null
   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/$name.pdf" >/dev/null
   adb shell am start -n app.folio/.MainActivity >/dev/null

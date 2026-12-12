@@ -35,6 +35,10 @@ _Avoid_: page space, PDF coordinates
 
 ## Files
 
+**Document**:
+One PDF open in MockOpen: its pages in their current order, the user's **Marks**, what can be undone, and whether there are changes not yet saved. There is at most one at a time; opening another file closes it.
+_Avoid_: file (when meaning what is open), editor
+
 **Library**:
 Everything MockOpen knows about where files are and how to reach them again: **Recent**, the **Copies**, and access to the files the user opened or saved.
 _Avoid_: storage, file manager, Folio files

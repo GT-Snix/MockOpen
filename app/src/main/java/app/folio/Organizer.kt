@@ -167,7 +167,7 @@ fun Organizer(vm: EditorVM) {
                         val aspect = (shown.shownHeight / shown.shownWidth).toFloat()
                         val w = if (aspect > 1.42f) cellPx * 1.42f / aspect else cellPx
                         Box(contentAlignment = Alignment.TopEnd) {
-                            PageView(page = p, source = vm.sources[p.sourceId], displayWidthPx = w)
+                            PageView(page = p, source = vm.source(p.sourceId), displayWidthPx = w)
                             if (picked) Box(
                                 Modifier.padding(4.dp).size(22.dp).clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primary)

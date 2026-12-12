@@ -55,7 +55,7 @@ object PdfOps {
     private fun load(f: File): PDDocument = PDDocument.load(f, MemoryUsageSetting.setupMixed(64L shl 20))
 
     /** Writes [pages] (from any number of sources) into one new PDF, burning in the annotations. */
-    fun export(sources: Map<Int, PdfSource>, pages: List<PageRef>, out: File) {
+    fun export(sources: Map<Int, PageSource>, pages: List<PageRef>, out: File) {
         val docs = HashMap<Int, PDDocument>()
         val outDoc = PDDocument()
         try {

@@ -375,7 +375,7 @@ fun Viewer(vm: EditorVM) {
                         val activeHit = vm.hits.getOrNull(hitIndex)?.takeIf { it.pageKey == p.key }?.rects
                         PageView(
                             page = p,
-                            source = vm.sources[p.sourceId],
+                            source = vm.source(p.sourceId),
                             displayWidthPx = pageWidthPx,
                             tool = tool,
                             style = styles[tool] ?: ToolStyle(INK_COLORS[0], 1.5f),

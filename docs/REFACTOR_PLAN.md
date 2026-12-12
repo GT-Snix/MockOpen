@@ -59,6 +59,7 @@ purpose:
 | (a) declutter, bitmap cache no longer global | see git log | 5 of 5 PASS | 434 ms | 97,163 / 143,973 KB |
 | (b) PageFrame, all call sites moved | 1f4a0f3 | 5 of 5 PASS after every commit (one signature flake on `Organizer.kt`, see `docs/BASELINE.md`) | 390 ms (runs 493, 390, 378, 391, 365) | 97,143 / 150,643 KB |
 | (c1) Library out of EditorVM | see git log | 5 of 5 PASS; Recent flow 10 of 10 | 589 ms (runs 555, 563, 589, 731, 797); again 549 ms (657, 505, 593, 527, 549) | 97,177 / 136,017 KB |
+| (c2) Document out of EditorVM | see git log | 5 of 5 PASS; Recent flow 10 of 10; 65 unit tests | 485 ms (485, 526, 445, 462, 684) against `pre-refactor` 482 ms (482, 463, 483, 612, 432), same emulator, back to back, 12 Dec | 97,979 / 164,946 KB |
 
 ### Step (c), measured on 8 Dec 2026
 
@@ -71,6 +72,10 @@ The open times above 390 ms are not comparable with step (c)'s: the emulator was
 | main before c1 (5d7e0b4), 22:31 | 524, 627, 437, 419, 409 | 437 |
 | c1, 22:40 | 555, 563, 589, 731, 797 | 589 |
 | c1 again, then `pre-refactor` straight after, 22:50 | c1: 657, 505, 593, 527, 549; `pre-refactor`: 498, 586, 520, 522, 531 | 549 / 522 |
+
+On 12 Dec the first runs of c2 failed on `plain` only: the picker listed a `Documents/MockOpen/plain.pdf`
+left by `recent_flow.sh`, the script tapped it, and the save went there. `main` without c2 failed the same
+way. `capture.sh` now deletes MockOpen's copy of each fixture first; after that, 5 of 5 PASS.
 
 Each step (c) commit also passes `tools/baseline/recent_flow.sh` (debug build, emulator): opening by VIEW
 intent, force-stop, reopening from Recent (79c98bf); the copy in Documents/MockOpen and its reuse; and an

@@ -54,7 +54,7 @@ data class ToolStyle(val color: Int, val width: Float)
 @Composable
 fun PageView(
     page: PageRef,
-    source: PdfSource?,
+    source: PageSource?,
     displayWidthPx: Float,
     modifier: Modifier = Modifier,
     tool: Tool = Tool.Hand,

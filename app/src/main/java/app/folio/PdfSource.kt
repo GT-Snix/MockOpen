@@ -11,13 +11,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.Closeable
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** A PDF file copied into the app cache, rendered with the platform's PdfRenderer (pdfium). Rendered pages go in [cache]. */
-class PdfSource(val id: Int, val file: File, val name: String, private val cache: BitmapCache) : Closeable {
+class PdfSource(override val id: Int, override val file: File, val name: String, private val cache: BitmapCache) : PageSource {
     private val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     private val renderer: PdfRenderer = try {
         PdfRenderer(pfd)
@@ -28,14 +27,11 @@ class PdfSource(val id: Int, val file: File, val name: String, private val cache
     private val lock = Mutex()
     @Volatile private var closed = false
 
-    /** Displayed page sizes in points. */
-    val sizes: List<Pair<Float, Float>> = (0 until renderer.pageCount).map { i ->
+    override val sizes: List<Pair<Float, Float>> = (0 until renderer.pageCount).map { i ->
         renderer.openPage(i).use { it.width.toFloat() to it.height.toFloat() }
     }
 
-    fun refs(): List<PageRef> = sizes.mapIndexed { i, (w, h) -> PageRef(Ids.next(), id, i, w, h) }
-
-    suspend fun render(index: Int, widthPx: Int): Bitmap? {
+    override suspend fun render(index: Int, widthPx: Int): Bitmap? {
         val key = "$id:$index:$widthPx"
         cache.get(key)?.let { return it }
         return lock.withLock {
