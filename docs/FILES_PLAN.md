@@ -1,0 +1,86 @@
+# Every file: the plan
+
+Decided 13 Dec 2026 (see `ARTEFACT_NOTES.md`). MockOpen grows from a PDF app into one that opens almost
+any document on the phone, with a scanner, and still has no internet permission.
+
+## The rule for the engine
+
+MockOpen's engine is its own, in Kotlin, using only what Android already has: zip and XML readers,
+text layout, `PdfDocument` for writing PDFs, plus pdfbox, which MockOpen already uses. No Rust, no
+large libraries. Target: the app stays **under 15 MB** (9.6 MB today; Artefact is 92 MB).
+
+That works because most modern office files are zip folders of XML. A `.docx` is mostly
+`word/document.xml`; a `.xlsx` is one XML file per sheet plus a shared list of texts; a `.pptx` is one
+XML file per slide. Reading those is plain work, not magic. The old binary formats (`.doc`, `.xls`,
+`.ppt` from before 2007) are the exception: they are hard to read, and Artefact only gets text out of
+`.ppt` too.
+
+Being honest about quality: our own engine will show ordinary documents well (text, headings, lists,
+tables, pictures, simple charts as pictures). Complicated layouts, like text boxes floating over
+pictures, columns, and SmartArt, will look simpler than in Word. Every viewer has a "Open with" button
+for those.
+
+## File types
+
+| Kind | Files | Read | Edit | Save as | Order |
+|---|---|---|---|---|---|
+| Scans | camera | | crop, filters | PDF | 1 |
+| Text and code | .txt .log .md .json .xml .html .css .js .ts .kt .java .py .c .cpp .h .rs .go .sh .yaml .toml .ini .sql and others | yes, with line numbers, colours for code, find and replace | yes, like a text editor; code is never run | same file, PDF | 2 |
+| Markdown | .md | rendered or as text | as text, with a preview | .md, PDF | 2 |
+| CSV | .csv .tsv | as a grid | cells, rows, columns | .csv, .xlsx, PDF | 2 |
+| Word | .docx .docm .dotx .odt .rtf | paragraphs, headings, bold/italic, lists, tables, pictures, page breaks | paragraphs and their formatting | .docx, .odt, .rtf, .html, .md, .txt, PDF | 3 |
+| Excel | .xlsx .xlsm .ods | grid, sheet tabs, frozen rows, number formats | values, common formulas (SUM, AVERAGE, MIN, MAX, COUNT, IF, ROUND, text joins and others), rows and columns | .xlsx, .csv, PDF | 4 |
+| PowerPoint | .pptx .ppsx .odp | slides with their text, shapes and pictures; present full screen; speaker notes | not at first | .pptx (unchanged), PDF | 5 |
+| Old Office | .doc .xls .ppt | text only, where it can be got out | no | .txt, PDF | later |
+| Google Docs, Sheets, Slides | | see below | | | |
+
+**Google Docs.** A Google Doc isn't a file on the phone, it lives in Google's servers, and MockOpen has
+no internet. What does work: in Drive, "Download" or "Open with" saves it as .docx, .xlsx or .pptx,
+and MockOpen opens those. A `.gdoc` shortcut file only holds a web link, so MockOpen will say that and
+offer to open the link in the browser.
+
+## PDF work taken from the notes (groups A, C, D, E, F)
+
+- **A:** scanner (A1, A2, A3, A7), text to PDF (A5), combine up to 12 files of any kind (A6).
+- **C:** highlight, underline and strike out by dragging across text; arrows, lines, ovals, clouds,
+  polygons; comments with replies and a comment list; voice comments; opacity. Comments need marks
+  saved as real PDF annotations, the v0.3 change already planned.
+- **D:** ticks, crosses, dots, lines and boxes for flat forms; initials; a signature from a photo;
+  remembered form words; digital-ID signatures (certificates) after the rest, since they are the
+  largest piece; "find fields" on flat forms last.
+- **E:** richer text boxes (font, size, bold, italic, colour, alignment, lists); crop and trim margins;
+  editing a PDF's own existing text is the hardest item on this list and comes last, for simple PDFs
+  first.
+- **F:** PDF to plain text; PDF to Word (text and paragraphs, rough layout, like every other app's).
+
+## Order
+
+1. **Scanner**: camera pages, corner drag with an auto suggestion, filters Original / Auto colour /
+   Grayscale / Whiteboard / Black and white, each with shadow removal; save as PDF or insert into a PDF.
+   Also text to PDF and combining files.
+2. **Text, code, Markdown, CSV**: one text engine, one editor.
+3. **Word**: read, then edit, then save in every format.
+4. **Excel**: grid, then formulas.
+5. **PowerPoint**: slides, present, export.
+6. **PDF groups C, D, E, F**, in parallel with 3 to 5 where they are independent.
+
+Each step ships as its own release, tested on the emulator and the phone, like v0.4.
+
+## Screens the new UI needs
+
+For the design, every screen this plan adds or changes:
+
+1. **Home**: open any file, scan, create (blank PDF, text, combine, photos); recent files of every kind,
+   each with its kind shown.
+2. **Scanner**: the list of pages taken (add, retake, delete, reorder), corner drag on one page, the
+   filter strip, name and save.
+3. **PDF viewer**: as today, plus the new mark tools (C), form marks and initials (D), text box styling
+   (E), comment list and replies.
+4. **Text and code editor**: line numbers, find and replace, undo, save; a preview toggle for Markdown
+   and HTML.
+5. **Grid** (CSV and Excel): cells, a formula bar, sheet tabs, row and column headers.
+6. **Word viewer and editor**: the pages, a formatting bar while editing (bold, italic, heading, list,
+   alignment).
+7. **Slides**: slide list and one slide, present mode, speaker notes.
+8. **Save as / Export**: one sheet that lists the formats each kind can be saved as.
+9. **Quick Preview**: the floating card for every kind, not only PDF.
