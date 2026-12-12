@@ -97,6 +97,8 @@ fun App(vm: EditorVM) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Box(Modifier.fillMaxSize()) {
         when {
+            vm.scan != null && !vm.isOpen -> ScanFlow(vm)
+            vm.combine != null && !vm.isOpen -> CombineScreen(vm)
             !vm.isOpen -> Home(vm)
             vm.organizing -> Organizer(vm)
             else -> Viewer(vm)

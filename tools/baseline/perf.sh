@@ -17,7 +17,7 @@ adb push "$FX/big200.pdf" /sdcard/Download/big200.pdf >/dev/null
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/big200.pdf >/dev/null
 # first open goes through the picker so the file lands in Recent with a lasting permission
 adb shell am start -n app.folio/.MainActivity >/dev/null
-tap_text "Open a PDF"
+tap_text "Open a file"
 if ! wait_text "big200.pdf" 5; then tap_text "Show roots"; tap_text "Downloads"; fi
 tap_text "big200.pdf"; wait_text "1 / 200" 60
 

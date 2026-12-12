@@ -53,6 +53,63 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     data class PasswordAsk(val req: OpenRequest, val name: String, val wrong: Boolean)
 
+    // ---------- scanner, combine, settings (v0.5) ----------
+
+    /** The scan in progress, or null. */
+    var scan by mutableStateOf<ScanSession?>(null); private set
+    /** Files being combined, or null. */
+    var combine by mutableStateOf<CombineSession?>(null); private set
+    /** What the viewer should start with after a Home tool opened a PDF; the viewer clears it. */
+    enum class StartWith { Sign, Organize, Compress, Password }
+    var startWith by mutableStateOf<StartWith?>(null)
+
+    var scanFilter by mutableStateOf(runCatching { ScanFilter.valueOf(prefs.getString("scanFilter", "Auto")!!) }.getOrDefault(ScanFilter.Auto)); private set
+    var scanShadows by mutableStateOf(prefs.getBoolean("scanShadows", true)); private set
+    fun setScanDefaults(filter: ScanFilter = scanFilter, shadows: Boolean = scanShadows) {
+        scanFilter = filter; scanShadows = shadows
+        prefs.edit().putString("scanFilter", filter.name).putBoolean("scanShadows", shadows).apply()
+    }
+
+    fun startScan() { scan?.end(); scan = ScanSession(ctx, viewModelScope) }
+    fun endScan() { scan?.end(); scan = null }
+
+    /** Writes the scan as a PDF into MockOpen's folder and opens it. */
+    fun saveScan() {
+        val s = scan ?: return
+        if (s.pages.isEmpty()) return
+        work("Saving scan") {
+            val pics = s.render { busy = "Saving page $it of ${s.pages.size}" }
+            busy = "Making PDF"
+            val pdf = File(s.dir, "scan.pdf")
+            withContext(Dispatchers.IO) { PdfOps.imagesToPdf(ctx, pics.map { Uri.fromFile(it) }, pdf) }
+            keepAndOpen(s.name, pdf)
+            endScan()
+        }
+    }
+
+    fun startCombine() { combine = CombineSession(ctx, viewModelScope) }
+    fun endCombine() { combine?.end(); combine = null }
+
+    fun saveCombine() {
+        val c = combine ?: return
+        work("Combining") {
+            val pdf = c.combine { busy = it }
+            keepAndOpen(c.name, pdf)
+            endCombine()
+        }
+    }
+
+    /** Puts [pdf] into MockOpen's folder as [title].pdf and opens it from there. */
+    private suspend fun keepAndOpen(title: String, pdf: File) {
+        val uri = library.copyFolder.create("$title.pdf") { out -> withContext(Dispatchers.IO) { pdf.inputStream().use { it.copyTo(out) } } }
+        library.refreshCopies()
+        openRecent(Library.Recent(uri.toString(), library.displayName(uri)))
+    }
+
+    fun clearRecents() { library.recents.toList().forEach { library.forget(it) } }
+
+    fun deleteSignature() { signature = null; prefs.edit().remove("signature").apply() }
+
     /** A home-screen shortcut asked Home to start a picker. Home clears it once it has. */
     enum class HomeAction { Open, Images }
     var homeAction by mutableStateOf<HomeAction?>(null)

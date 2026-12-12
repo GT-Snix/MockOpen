@@ -57,3 +57,17 @@ _Avoid_: cache, FolioFiles, private copy (the kind earlier versions kept inside 
 
 **Original**:
 The file Save writes over: the file that was opened, or its **Copy**. Save never leaves it half-written; if it can't be replaced, it stays as it was and MockOpen offers Save as.
+
+## Scanning
+
+**Scan**:
+Pages photographed with the phone's camera app, each with its **Corners** and **Filter**, saved together as one PDF in Documents/MockOpen. Lives until it's saved or discarded; its photos are temporary.
+_Avoid_: capture, scan session (in the UI)
+
+**Corners**:
+The four points of a photo that become the corners of the straightened page. MockOpen suggests them; the user drags them. The suggestion is a starting point, not a promise.
+_Avoid_: crop (a crop is a rectangle), detection (the user sees only corners)
+
+**Filter**:
+How a scanned page looks: Original, Auto, Grayscale, Whiteboard or B&W. Shadow removal is separate and applies under any filter.
+_Avoid_: effect, mode

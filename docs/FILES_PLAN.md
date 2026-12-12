@@ -55,6 +55,9 @@ offer to open the link in the browser.
 
 ## Order
 
+**Status 13 Dec 2026:** step 1 shipped in v0.5.0 (scanner, combine, the new Home, Files, Tools and Settings
+from the user's designs). Text to PDF is left for step 2, where it comes with the text editor.
+
 1. **Scanner**: camera pages, corner drag with an auto suggestion, filters Original / Auto colour /
    Grayscale / Whiteboard / Black and white, each with shadow removal; save as PDF or insert into a PDF.
    Also text to PDF and combining files.

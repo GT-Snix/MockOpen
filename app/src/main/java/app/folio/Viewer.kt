@@ -206,6 +206,17 @@ fun Viewer(vm: EditorVM) {
     var info by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
 
     val currentPage by remember { derivedStateOf { listState.firstVisibleItemIndex } }
+    // A tool on Home opened this PDF to do one thing.
+    LaunchedEffect(vm.startWith) {
+        when (vm.startWith) {
+            EditorVM.StartWith.Sign -> { tool = Tool.Sign; if (vm.signature == null) signPad = true }
+            EditorVM.StartWith.Organize -> vm.organizing = true
+            EditorVM.StartWith.Compress -> compressDialog = true
+            EditorVM.StartWith.Password -> passwordDialog = true
+            null -> {}
+        }
+        vm.startWith = null
+    }
     val hitsByPage = remember(vm.hits) { vm.hits.groupBy({ it.pageKey }, { it.rects }) }
 
     // ----- launchers -----

@@ -50,7 +50,9 @@ copies=$(adb shell ls /sdcard/Documents/MockOpen 2>/dev/null | tr -d '\r' | tr '
 [ "$copies" = "plain.pdf " ]; check $? "opening it again from the other app reuses the copy (found: $copies)"
 adb shell am force-stop app.folio
 adb shell am start -W -n app.folio/.MainActivity >/dev/null
-wait_text "MOCKOPEN FILES" 10 && wait_text "plain.pdf" 5; check $? "Home lists the copy under MOCKOPEN FILES"
+tap_text "Files" >/dev/null 2>&1
+wait_text "MOCKOPEN FILES" 10 && wait_text "plain.pdf" 5; check $? "Files lists the copy under MOCKOPEN FILES"
+tap_text "Home" >/dev/null 2>&1
 
 # 3: an old private copy moves to Documents/MockOpen
 adb shell am force-stop app.folio
