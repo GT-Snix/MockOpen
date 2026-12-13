@@ -270,7 +270,7 @@ fun UnsupportedScreen(vm: EditorVM, u: EditorVM.Unsupported) {
         FileKind.OldWord -> "This is an older Word file" to "MockOpen can show its text only. Layout and pictures may be missing."
         FileKind.Word -> "MockOpen opens .docx files" to "This kind of document (.${u.name.substringAfterLast('.', "")}) isn't supported yet. Another app on your phone may open it."
         FileKind.Sheet -> "MockOpen can't open this spreadsheet" to "MockOpen opens Excel .xlsx files and CSV files. Older .xls files and OpenDocument .ods ones it can't read yet, so open this one in another app."
-        FileKind.Slides -> "Slides come soon" to "MockOpen can't show PowerPoint files yet. Until it can, open this one in another app."
+        FileKind.Slides -> "MockOpen can't open this presentation" to "MockOpen shows PowerPoint .pptx files. Older .ppt files and OpenDocument .odp ones it can't read yet, so open this one in another app."
         FileKind.Image -> "This is a picture" to "To make it a PDF, use Images to PDF on Home."
         else -> "MockOpen can't open this file" to "It isn't a PDF, a text, code or Markdown file, or a CSV. Another app on your phone may open it."
     }

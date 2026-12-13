@@ -28,7 +28,12 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
   - Sort by a column (the header stays on top, and a total row below the data stays put), find across all sheets, undo and redo
   - Saving changes only the cells you edited and the results that changed. Everything else (charts, pictures, other sheets, styles) is written back as it was
   - Export makes a PDF of the sheet as a drawn table, and Create makes a new spreadsheet
-- Combine takes .docx and .xlsx files as well as PDFs and pictures
+- Shows PowerPoint presentations (.pptx and .ppsx), view-only:
+  - Every slide as PowerPoint draws it: text with its bullets and fonts, shapes, pictures, tables, simple charts, SmartArt, and the backgrounds and colours that come from the deck's theme and layouts
+  - Swipe between slides, or tap one in the strip along the bottom. Each slide's speaker notes show under it, and hidden slides are marked
+  - Present plays the slides full screen in landscape. Tap the right side for the next slide and the left side for the one before; hidden slides are skipped, and Back ends the show
+  - Find searches the slides and the speaker notes. Export makes a PDF with a page per slide, and Share sends the presentation itself
+- Combine takes .docx, .xlsx and .pptx files as well as PDFs and pictures
 - Create a new text file or Markdown note, and send text from another app's Share menu to MockOpen to keep it as a text file
 - Home with your recent files, a Files tab with search and sort, a Tools tab, and Settings (default scan filter, shadow removal, signature, Quick Preview, clearing Recent)
 - Quick Preview: a PDF opened from WhatsApp, Gmail or a file manager shows in a card over that app, with the app behind it blurred on Android 12+. From the card: Open in MockOpen, Share, Print, Open with another app, or one tap into PDF apps you pin in Settings. Password files unlock right in the card. It can be turned off in Settings on Home
@@ -68,7 +73,11 @@ Folio stay in Documents/Folio, and the app still lists and reuses them.
 ## Honest limits
 
 - The scanner's corner suggestion is a starting point. On a page that stands out from its desk it is usually right; on a white desk, with sheets overlapping, or with a hand over the page it often isn't, and you drag the corners. On 20 of my own photos of overlapping handwritten sheets it got about 12 right.
-- PowerPoint files don't open yet. MockOpen shows what kind of file it is and offers Open with. It is the next step (see docs/FILES_PLAN.md). Neither do .odt and .rtf documents, or older .xls and OpenDocument .ods spreadsheets.
+- Presentations can't be edited, only viewed, presented and exported.
+- Present shows the slides as still pictures: no animations, transitions, video or sound. Links don't open.
+- Charts are drawn simply (bars, lines, pies and doughnuts, without axis numbers or legends), and other chart kinds show an empty frame. WordArt, shadows, glow, 3-D and picture effects aren't drawn, and a few rare shapes show as rectangles.
+- Fonts are matched to the phone's sans-serif, serif and monospace fonts, so a deck in a special font can wrap its lines a little differently from PowerPoint.
+- Old .ppt files and OpenDocument .odp presentations don't open. Neither do .odt and .rtf documents, or older .xls and OpenDocument .ods spreadsheets. MockOpen shows what kind of file it is and offers Open with.
 - In a spreadsheet, a formula using a function MockOpen doesn't know (XLOOKUP, dates, text formatting, finance and others) keeps the value Excel last saved, and Excel works it out again when it opens the file. If its inputs change in MockOpen, that value can be out of date until then. Named ranges and table references are the same.
 - Spreadsheet cells can't be formatted yet (bold, colours, number formats), and rows and columns can't be inserted or deleted. Merged cells show as separate cells, and charts, pictures, comments and conditional colours aren't shown (they stay in the file).
 - Sorting moves rows whose formulas only use their own row. It stops at the first empty row or the first row with a formula that reads other rows.

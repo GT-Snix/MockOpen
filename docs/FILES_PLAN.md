@@ -70,6 +70,14 @@ widths are shown. A small formula engine works out about 40 functions when their
 dependency order, across sheets; unknown functions keep Excel's saved value. Saving rewrites only changed
 cells, drops the calculation chain and asks Excel to recalculate on open. Export and Combine draw real
 tables. Not yet: cell formatting, inserting rows and columns, merged cells, charts, .xls and .ods.
+Step 5 shipped in v0.9.0: .pptx and .ppsx open view-only from the slides design (slide pager, speaker notes,
+slide strip, Share / Export / Present). An own reader follows slide, layout, master and theme for positions,
+text styles, colours, fills and backgrounds; an own renderer draws text, about 30 preset shapes and custom
+paths, pictures with cropping, tables, groups, SmartArt's saved drawing and simple charts. Present is full
+screen and landscape, skips hidden slides, and tap left / right moves. Export and Combine make a page per
+slide (hidden ones left out, as PowerPoint does). Checked against my generated deck and 24 public sample
+decks from the Apache POI tests (20 drawn, 4 cut-off files say they are damaged). Not yet: editing, animations, transitions, media, chart axes and legends,
+effects, .ppt and .odp.
 
 1. **Scanner**: camera pages, corner drag with an auto suggestion, filters Original / Auto colour /
    Grayscale / Whiteboard / Black and white, each with shadow removal; save as PDF or insert into a PDF.

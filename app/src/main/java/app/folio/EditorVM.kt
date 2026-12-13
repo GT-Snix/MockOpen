@@ -135,6 +135,8 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     var docx by mutableStateOf<DocxDoc?>(null); private set
     /** The open Excel workbook. */
     var sheet by mutableStateOf<SheetDoc?>(null); private set
+    /** The open PowerPoint presentation (shown, not edited). */
+    var slides by mutableStateOf<SlidesDoc?>(null); private set
     /** Run before saving: the sheet screen puts a half-typed cell in first. */
     var beforeSave: (() -> Unit)? = null
     /** A file MockOpen can't show yet (Word, Excel, PowerPoint for now): its own screen offers Open with. */
@@ -145,7 +147,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     /** Whichever file is open has unsaved changes. */
     val anyDirty: Boolean get() = (isOpen && dirty) || text?.dirty == true || grid?.dirty == true || docx?.dirty == true || sheet?.dirty == true
-    val openName: String get() = text?.name ?: grid?.name ?: docx?.name ?: sheet?.name ?: name
+    val openName: String get() = text?.name ?: grid?.name ?: docx?.name ?: sheet?.name ?: slides?.name ?: name
 
     private val docxDir = File(app.cacheDir, "docx").apply { deleteRecursively(); mkdirs() }
 
@@ -154,7 +156,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val f = File(docxDir, "open-${System.nanoTime()}.docx")
         library.fetch(target, f)
         val content = withContext(Dispatchers.IO) {
-            try { DocxReader.read(DocxPackage(f)) } catch (e: IOException) { f.delete(); throw e }
+            try { DocxReader.read(DocxPackage(f)) } catch (e: java.util.zip.ZipException) { f.delete(); throw IOException("MockOpen couldn't read $title. It may be damaged.") } catch (e: IOException) { f.delete(); throw e }
             catch (e: Exception) { f.delete(); throw IOException("MockOpen couldn't read $title. It may be damaged.") }
         }
         closeAll()
@@ -166,12 +168,25 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val f = File(docxDir, "open-${System.nanoTime()}.xlsx")
         library.fetch(target, f)
         val book = withContext(Dispatchers.Default) {
-            try { XlsxReader.read(DocxPackage(f)) } catch (e: IOException) { f.delete(); throw e }
+            try { XlsxReader.read(DocxPackage(f)) } catch (e: java.util.zip.ZipException) { f.delete(); throw IOException("MockOpen couldn't read $title. It may be damaged.") } catch (e: IOException) { f.delete(); throw e }
             catch (e: OutOfMemoryError) { f.delete(); throw IOException("$title is too big for MockOpen") }
             catch (e: Exception) { f.delete(); throw IOException("MockOpen couldn't read $title. It may be damaged.") }
         }
         closeAll()
         sheet = SheetDoc(book, target, title)
+    }
+
+    /** Opens a .pptx from a private copy; pictures are read from it as slides are drawn. */
+    private suspend fun openSlides(target: Uri, title: String) {
+        val f = File(docxDir, "open-${System.nanoTime()}.pptx")
+        library.fetch(target, f)
+        val deck = withContext(Dispatchers.Default) {
+            try { PptxReader.read(DocxPackage(f)) } catch (e: java.util.zip.ZipException) { f.delete(); throw IOException("MockOpen couldn't read $title. It may be damaged.") } catch (e: IOException) { f.delete(); throw e }
+            catch (e: OutOfMemoryError) { f.delete(); throw IOException("$title is too big for MockOpen") }
+            catch (e: Exception) { f.delete(); throw IOException("MockOpen couldn't read $title. It may be damaged.") }
+        }
+        closeAll()
+        slides = SlidesDoc(deck, target, title)
     }
 
     /** A new, empty workbook (Create, then "Spreadsheet"), saved into Documents/MockOpen. */
@@ -260,6 +275,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     private fun dropDocx() {
         docx?.content?.pkg?.file?.delete(); docx = null
         sheet?.book?.pkg?.file?.delete(); sheet = null; beforeSave = null
+        slides?.deck?.pkg?.file?.delete(); slides = null
     }
 
     /** Closes the open text, CSV or Word file without saving. */
@@ -304,14 +320,15 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     /** Writes the open text, Markdown or CSV file as a PDF into Documents/MockOpen. */
     fun textToPdf() = work("Making PDF") {
         beforeSave?.invoke()
-        val t = text; val g = grid; val w = docx; val x = sheet
-        val name = (t?.name ?: g?.name ?: w?.name ?: x?.name ?: return@work).substringBeforeLast('.') + (x?.let { if (it.book.sheets.count { s -> !s.hidden } > 1) " - " + it.sheet.name else "" } ?: "")
+        val t = text; val g = grid; val w = docx; val x = sheet; val p = slides
+        val name = (t?.name ?: g?.name ?: w?.name ?: x?.name ?: p?.name ?: return@work).substringBeforeLast('.') + (x?.let { if (it.book.sheets.count { s -> !s.hidden } > 1) " - " + it.sheet.name else "" } ?: "")
         val f = File(ctx.cacheDir, "out/text.pdf").apply { parentFile?.mkdirs() }
         withContext(Dispatchers.Default) {
             when {
                 g != null -> TextPdf.table(g.rows, f)
                 w != null -> DocxPdf.write(w, f)
                 x != null -> TextPdf.table(x.shownRows(), f)
+                p != null -> p.render.pdf(f)
                 t!!.kind == FileKind.Markdown -> TextPdf.markdown(Markdown.parse(t.value.text), f)
                 else -> TextPdf.text(t.value.text, code = t.kind == FileKind.Code, f)
             }
@@ -418,13 +435,13 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val kind = FileKind.of(file.title, mime).let { if (it == FileKind.Other) sniff(file.target) else it }
         when (kind) {
             FileKind.Pdf -> {}
-            FileKind.Text, FileKind.Code, FileKind.Markdown, FileKind.Csv, FileKind.Word, FileKind.Sheet -> {
+            FileKind.Text, FileKind.Code, FileKind.Markdown, FileKind.Csv, FileKind.Word, FileKind.Sheet, FileKind.Slides -> {
                 val ext = file.title.substringAfterLast('.', "").lowercase()
-                if ((kind == FileKind.Word && ext !in setOf("docx", "docm", "dotx")) || (kind == FileKind.Sheet && ext !in setOf("xlsx", "xlsm"))) {
+                if ((kind == FileKind.Word && ext !in setOf("docx", "docm", "dotx")) || (kind == FileKind.Sheet && ext !in setOf("xlsx", "xlsm")) || (kind == FileKind.Slides && ext !in setOf("pptx", "ppsx", "pptm", "potx"))) {
                     closeAll(); unsupported = Unsupported(file.target, file.title, kind)
                     library.remember(file.target, file.title, file.origin); refreshFiles(); return@work
                 }
-                try { when (kind) { FileKind.Word -> openDocx(file.target, file.title); FileKind.Sheet -> openSheet(file.target, file.title); else -> openText(file.target, file.title, kind) } } catch (e: Library.NoAccess) {
+                try { when (kind) { FileKind.Word -> openDocx(file.target, file.title); FileKind.Sheet -> openSheet(file.target, file.title); FileKind.Slides -> openSlides(file.target, file.title); else -> openText(file.target, file.title, kind) } } catch (e: Library.NoAccess) {
                     if (req.from == OpenFrom.Recent && req.recent != null) { lostRecent = req.recent; return@work }
                     throw e
                 }

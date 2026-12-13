@@ -97,3 +97,21 @@ _Avoid_: function (a function is one part of a formula, like SUM)
 **Older Word file**:
 A .doc file (Word 97 to 2003). MockOpen shows only its text, read-only.
 _Avoid_: legacy document
+
+## Presentations
+
+**Presentation**:
+A PowerPoint .pptx or .ppsx file: a set of slides. MockOpen shows, presents and exports it, but doesn't edit it.
+_Avoid_: deck (in the UI), PowerPoint (that is the app), slideshow
+
+**Slide**:
+One page of a presentation. A hidden slide is shown in MockOpen with "(hidden)" but skipped when presenting and exporting.
+_Avoid_: page (a page belongs to a PDF)
+
+**Present**:
+Playing the slides full screen, one at a time, tapping to move on.
+_Avoid_: slideshow, play, presentation mode
+
+**Speaker notes**:
+The text written under a slide for whoever is presenting it. It shows under the slide in MockOpen and never on the slide itself.
+_Avoid_: notes (alone), comments

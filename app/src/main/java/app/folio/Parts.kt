@@ -67,9 +67,11 @@ fun TopBar(title: String, onBack: () -> Unit, chip: String? = null, small: Boole
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = Palette.Heading) }
             Spacer(Modifier.width(4.dp))
-            Text(title, color = Palette.Heading, fontSize = if (small) 18.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(10f, fill = false))
-            if (chip != null) { Spacer(Modifier.width(10.dp)); Chip(chip) }
-            Spacer(Modifier.weight(1f))
+            // Title and chip take all the room the actions leave, so the actions sit at the right edge.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = Palette.Heading, fontSize = if (small) 18.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (chip != null) { Spacer(Modifier.width(10.dp)); Chip(chip) }
+            }
             actions()
         }
         HorizontalDivider(color = Line)

@@ -81,6 +81,17 @@ class CombineSession(private val ctx: Context, private val scope: CoroutineScope
         } catch (e: Exception) {
             item.copy(problem = "Couldn't read this Word file")
         }
+        FileKind.Slides -> if (!item.name.substringAfterLast('.').lowercase().let { it == "pptx" || it == "ppsx" || it == "pptm" }) item.copy(problem = "Only .pptx presentations can be combined")
+        else try {
+            val src = File(dir, "slides-${item.id}.pptx")
+            (ctx.contentResolver.openInputStream(item.uri) ?: throw IOException()).use { i -> src.outputStream().use { i.copyTo(it) } }
+            val pdf = File(dir, "slides-${item.id}.pdf")
+            SlideRender(PptxReader.read(DocxPackage(src))).pdf(pdf)
+            src.delete()
+            android.os.ParcelFileDescriptor.open(pdf, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { item.copy(pages = it.pageCount, pdf = pdf) } }
+        } catch (e: Exception) {
+            item.copy(problem = "Couldn't read this presentation")
+        }
         FileKind.Sheet -> if (!item.name.substringAfterLast('.').lowercase().let { it == "xlsx" || it == "xlsm" }) item.copy(problem = "Only .xlsx spreadsheets can be combined")
         else try {
             // Each visible sheet becomes table pages.
