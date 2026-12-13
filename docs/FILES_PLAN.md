@@ -78,6 +78,12 @@ screen and landscape, skips hidden slides, and tap left / right moves. Export an
 slide (hidden ones left out, as PowerPoint does). Checked against my generated deck and 24 public sample
 decks from the Apache POI tests (20 drawn, 4 cut-off files say they are damaged). Not yet: editing, animations, transitions, media, chart axes and legends,
 effects, .ppt and .odp.
+Step 6 goes out in parts. v0.10.0: group F, PDF to plain text and PDF to Word (F4, F5 for Word). pdfbox's
+own paragraph split, runs with size, bold and italic, headings from size against the body size, broken words
+rejoined, ligatures expanded, page breaks kept, textless pages as pictures. Excel, PowerPoint and RTF
+output aren't planned: a PDF has no cells or slides to find. Next: C2, C5, D2, D4 (shapes, opacity, quick
+form marks, initials), then C1 (markup by dragging across text), then E2 and E3, then C3 (comments, after
+marks become real PDF annotations).
 
 1. **Scanner**: camera pages, corner drag with an auto suggestion, filters Original / Auto colour /
    Grayscale / Whiteboard / Black and white, each with shadow removal; save as PDF or insert into a PDF.

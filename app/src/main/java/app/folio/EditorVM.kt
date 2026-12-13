@@ -634,6 +634,42 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         say("Saved ${plural(n, "picture")}")
     }
 
+    /** A text or Word file made from the open PDF, waiting for the user to pick where it goes. */
+    private var converted: File? = null
+
+    /**
+     * Converts the PDF (marks and form values included) to plain text, or to Word when [word], then calls
+     * [pickName] with a suggested file name so the screen can ask where to save it; [saveConverted] writes it there.
+     */
+    fun convert(word: Boolean, pickName: (String) -> Unit) = work(if (word) "Making a Word document" else "Making a text file") {
+        val d = doc ?: return@work
+        val pdf = File(ctx.cacheDir, "out/convert.pdf")
+        d.writeTo(pdf, withPassword = null)
+        val base = d.name.removeSuffix(".pdf").removeSuffix(".PDF")
+        val out = File(ctx.cacheDir, "out/converted").apply { delete() }
+        val ok = withContext(Dispatchers.IO) {
+            val pages = PdfConvert.read(pdf)
+            val hasText = pages.any { it.paras.isNotEmpty() }
+            if (!word && !hasText) return@withContext false
+            if (word) out.writeBytes(PdfConvert.docx(pages) { i -> PdfConvert.pagePicture(pdf, i, pages[i]) })
+            else out.writeText(PdfConvert.text(pages))
+            true
+        }
+        pdf.delete()
+        if (!ok) { say("This PDF has no text to copy. It may be scanned pages."); return@work }
+        converted = out
+        pickName(if (word) "$base.docx" else "$base.txt")
+    }
+
+    fun saveConverted(uri: Uri?) = work("Saving") {
+        val f = converted ?: return@work
+        converted = null
+        if (uri == null) { f.delete(); return@work }
+        library.writeTo(f, uri)
+        f.delete()
+        say("Saved ${library.displayName(uri)}")
+    }
+
     /** Puts page [key] on the clipboard as a PNG (2000 pixels on its longer side), marks and fields included. */
     fun copyPagePicture(key: Long) = work("Copying") {
         val d = doc ?: return@work

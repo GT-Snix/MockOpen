@@ -53,6 +53,7 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
 - Opens password-protected PDFs, and adds, changes or removes a password (AES-256) when you save
 - Makes a smaller copy for upload limits: pick a level or a size in KB, optionally with grey pictures
 - Saves every page as a JPEG into a folder you pick
+- Saves a PDF as a Word document: paragraphs with their bold and italic, headings worked out from the text size, a new Word page for each PDF page, and scanned pages as pictures. Or as plain text, keeping the PDF's lines
 - File info: pages, page size, PDF version, author, dates, password and form fields
 
 ## Building
@@ -94,6 +95,7 @@ Folio stay in Documents/Folio, and the app still lists and reuses them.
 - Marks are burned into the page when you save. They stay editable while the file is open in MockOpen, but another app sees them as part of the page, not as separate annotations.
 - Added text uses the phone's Roboto font, so Latin, Greek and Cyrillic work. Scripts Roboto doesn't cover (Devanagari, Telugu, CJK) turn into "?" when saved.
 - Form fields that use the PDF's standard fonts only take Latin letters. Saving a name like "Zoë Ωmega" into one fails with a message saying so.
+- PDF to Word gives text you can edit, not a copy of the layout. Columns side by side come out one after another, tables come out as lines of text, running headers and page numbers stay in the text, and the fonts are Word's own. Scanned pages come out as pictures, since MockOpen doesn't read text from pictures. A word broken with a hyphen at the end of a line is joined back up, which now and then also joins a real hyphenated word ("well-known") that happened to break there.
 - "Make a smaller copy" only shrinks pictures and scans. A PDF that is mostly text stays about the same size, and MockOpen says so.
 - Forms are read in the background after a file opens. On Android 15 and newer, files without a form are skipped. On older versions every file is read once, which briefly uses more memory on very large PDFs.
 - Signature fields and form buttons that run scripts are shown but can't be used.

@@ -55,6 +55,8 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.automirrored.outlined.ShortText
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
@@ -237,6 +239,10 @@ fun Viewer(vm: EditorVM) {
     val pictureFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let { vm.exportPictures(it) }
     }
+    val saveText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { vm.saveConverted(it) }
+    val saveWord = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ) { vm.saveConverted(it) }
     val doSave = { vm.save { saveAs.launch(vm.name) } }
     val doc = vm.doc
 
@@ -316,6 +322,8 @@ fun Viewer(vm: EditorVM) {
                                 }
                                 MenuRow("Make a smaller copy", Icons.Outlined.Compress) { menu = false; compressDialog = true }
                                 MenuRow("Save pages as pictures", Icons.Outlined.PhotoLibrary) { menu = false; pictureFolder.launch(null) }
+                                MenuRow("Save as a Word document", Icons.Outlined.Description) { menu = false; vm.convert(word = true) { saveWord.launch(it) } }
+                                MenuRow("Save as text", Icons.AutoMirrored.Outlined.ShortText) { menu = false; vm.convert(word = false) { saveText.launch(it) } }
                                 if (doc?.hasForm == true) {
                                     MenuRow(
                                         if (doc.flatten) "Flatten form on save: on" else "Flatten form on save: off",

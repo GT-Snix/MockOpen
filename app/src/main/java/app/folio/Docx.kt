@@ -215,18 +215,28 @@ class DocxPackage(val file: File) {
 
     companion object {
         /** An empty A4 document with Normal, Title and Heading 1 to 3, for Create, then "Word document". */
-        fun blank(): ByteArray {
+        fun blank(): ByteArray = build("<w:p/>")
+
+        /**
+         * A new document holding [body] (paragraph XML using the w: and r: prefixes), with Normal, Title and
+         * Heading 1 to 3, a page of [pageW] by [pageH] twips with [margin] twips around it, and the pictures in
+         * [media] (file name to bytes) as word/media/name, related as "rIdM" plus their index, from 1.
+         */
+        fun build(body: String, pageW: Int = 11906, pageH: Int = 16838, margin: Int = 1440, media: List<Pair<String, ByteArray>> = emptyList()): ByteArray {
             val w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""
             val r = "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
             val parts = linkedMapOf(
                 "[Content_Types].xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>""",
                 "_rels/.rels" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>""",
-                "word/_rels/document.xml.rels" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""",
-                "word/document.xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document $w $r><w:body><w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>""",
+                "word/_rels/document.xml.rels" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${media.mapIndexed { i, m -> """<Relationship Id="rIdM${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${m.first}"/>""" }.joinToString("")}</Relationships>""",
+                "word/document.xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document $w $r xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>$body<w:sectPr><w:pgSz w:w="$pageW" w:h="$pageH"${if (pageW > pageH) " w:orient=\"landscape\"" else ""}/><w:pgMar w:top="$margin" w:right="$margin" w:bottom="$margin" w:left="$margin" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>""",
                 "word/styles.xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles $w><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${DocxWriter.styleXml("Title")}${DocxWriter.styleXml("Heading1")}${DocxWriter.styleXml("Heading2")}${DocxWriter.styleXml("Heading3")}</w:styles>""",
             )
             val bytes = ByteArrayOutputStream()
-            ZipOutputStream(bytes).use { zo -> for ((k, v) in parts) { zo.putNextEntry(ZipEntry(k)); zo.write(v.toByteArray()); zo.closeEntry() } }
+            ZipOutputStream(bytes).use { zo ->
+                for ((k, v) in parts) { zo.putNextEntry(ZipEntry(k)); zo.write(v.toByteArray()); zo.closeEntry() }
+                for ((name, data) in media) { zo.putNextEntry(ZipEntry("word/media/$name")); zo.write(data); zo.closeEntry() }
+            }
             return bytes.toByteArray()
         }
     }
