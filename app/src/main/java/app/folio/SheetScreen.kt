@@ -128,6 +128,21 @@ fun SheetScreen(vm: EditorVM, d: SheetDoc) {
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Redo") }, { menu = false; d.redo() }, enabled = d.canRedo)
                     DropdownMenuItem({ Text("Clear cell ${Addr.name(sel.first, sel.second)}") }, { menu = false; d.set(sel.first, sel.second, "") })
+                    HorizontalDivider()
+                    val row = sel.first + 1; val col = Csv.column(sel.second)
+                    fun shape(rows: Boolean, at: Int, n: Int, after: Pair<Int, Int> = sel) {
+                        menu = false
+                        if (editingCell && !commit()) return
+                        val why = d.shape(rows, at, n)
+                        if (why != null) vm.say(why) else sel = after
+                    }
+                    DropdownMenuItem({ Text("Insert row above $row") }, { shape(true, sel.first, 1, sel.first to sel.second) })
+                    DropdownMenuItem({ Text("Insert row below $row") }, { shape(true, sel.first + 1, 1, sel.first + 1 to sel.second) })
+                    DropdownMenuItem({ Text("Delete row $row") }, { shape(true, sel.first, -1) })
+                    DropdownMenuItem({ Text("Insert column left of $col") }, { shape(false, sel.second, 1, sel.first to sel.second) })
+                    DropdownMenuItem({ Text("Insert column right of $col") }, { shape(false, sel.second + 1, 1, sel.first to sel.second + 1) })
+                    DropdownMenuItem({ Text("Delete column $col") }, { shape(false, sel.second, -1) })
+                    HorizontalDivider()
                     d.uri?.let { u ->
                         DropdownMenuItem({ Text("Share") }, { menu = false; sendFile(ctx, u, d.name, openWith = false) })
                         DropdownMenuItem({ Text("Open with") }, { menu = false; sendFile(ctx, u, d.name, openWith = true) })

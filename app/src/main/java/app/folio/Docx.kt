@@ -196,6 +196,9 @@ class DocxPackage(val file: File) {
         z.getInputStream(e).use { it.readBytes() }
     }
 
+    /** The paths of every part. */
+    fun names(): List<String> = ZipFile(file).use { z -> z.entries().toList().map { it.name } }
+
     /** Writes a copy to [out] with [replace]d parts (new ones are added at the end). Other parts are copied unchanged. */
     fun write(out: File, replace: Map<String, ByteArray>, remove: Set<String> = emptySet()) {
         ZipFile(file).use { z ->

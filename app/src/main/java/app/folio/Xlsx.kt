@@ -26,7 +26,7 @@ data class XCell(val value: CellValue, val formula: String? = null, val style: I
 /** How a style looks: its number format, bold/italic, fill and text colour (RRGGBB), alignment. */
 data class XStyle(val numFmt: String = "General", val bold: Boolean = false, val italic: Boolean = false, val fill: String? = null, val color: String? = null, val align: String? = null)
 
-class XSheet(val name: String, val path: String, val cells: MutableMap<Long, XCell>, val widths: Map<Int, Float>, val hidden: Boolean) {
+class XSheet(val name: String, val path: String, val cells: MutableMap<Long, XCell>, var widths: Map<Int, Float>, val hidden: Boolean) {
     var rows = 0; private set
     var cols = 0; private set
     fun measure() {
@@ -350,8 +350,18 @@ class SheetDoc(val book: XlsxBook, uri: Uri?, name: String) {
     val sheet: XSheet get() = book.sheets[current]
 
     private data class Change(val sheet: Int, val key: Long, val before: XCell?, val after: XCell?)
-    private val undoStack = ArrayDeque<List<Change>>()
-    private val redoStack = ArrayDeque<List<Change>>()
+    /** What undo takes back: some cells, or a row or column change with how everything was before it. */
+    private sealed interface Step
+    private class Cells(val list: List<Change>) : Step
+    private class Shape(val op: XShift.Op, val before: Snapshot) : Step
+    private class Snapshot(
+        val cells: List<Map<Long, XCell>>, val widths: List<Map<Int, Float>>, val edited: Map<Int, Set<Long>>,
+        val computed: Map<Int, Map<Long, CellValue>>, val stale: Map<Int, Set<Long>>, val ops: Int,
+    )
+    private val undoStack = ArrayDeque<Step>()
+    private val redoStack = ArrayDeque<Step>()
+    /** Rows and columns inserted or deleted since opening, in order (what saving shifts the file's parts by). */
+    val ops = ArrayList<XShift.Op>()
     var canUndo by mutableStateOf(false); private set
     var canRedo by mutableStateOf(false); private set
 
@@ -440,22 +450,127 @@ class SheetDoc(val book: XlsxBook, uri: Uri?, name: String) {
             computed[ch.sheet]?.remove(ch.key)
             s.measure()
         }
-        if (record) { undoStack.addLast(changes); if (undoStack.size > 200) undoStack.removeFirst(); redoStack.clear() }
+        if (record) { push(Cells(changes)); redoStack.clear() }
         recalc(changes.map { it.sheet to it.key })
         canUndo = undoStack.isNotEmpty(); canRedo = redoStack.isNotEmpty()
         version++
     }
 
+    private fun push(step: Step) {
+        undoStack.addLast(step)
+        if (undoStack.size > 200) undoStack.removeFirst()
+        // Each row or column change keeps a copy of the workbook's cells: only the last 20 can be undone.
+        while (undoStack.count { it is Shape } > 20) undoStack.removeFirst()
+    }
+
     fun undo() {
-        val ch = undoStack.removeLastOrNull() ?: return
-        redoStack.addLast(ch)
-        apply(ch.reversed().map { it.copy(before = it.after, after = it.before) }, record = false)
+        when (val st = undoStack.removeLastOrNull() ?: return) {
+            is Cells -> { redoStack.addLast(st); apply(st.list.reversed().map { it.copy(before = it.after, after = it.before) }, record = false) }
+            is Shape -> { redoStack.addLast(st); restore(st.before); done() }
+        }
     }
 
     fun redo() {
-        val ch = redoStack.removeLastOrNull() ?: return
-        undoStack.addLast(ch)
-        apply(ch, record = false)
+        when (val st = redoStack.removeLastOrNull() ?: return) {
+            is Cells -> { undoStack.addLast(st); apply(st.list, record = false) }
+            is Shape -> { val before = snapshot(); reshape(st.op); undoStack.addLast(Shape(st.op, before)); done() }
+        }
+    }
+
+    private fun done() { canUndo = undoStack.isNotEmpty(); canRedo = redoStack.isNotEmpty(); version++ }
+
+    // ---------------------------------------------------------------- rows and columns
+
+    private fun snapshot() = Snapshot(
+        book.sheets.map { HashMap(it.cells) }, book.sheets.map { it.widths },
+        edited.mapValues { HashSet(it.value) }, computed.mapValues { HashMap(it.value) }, stale.mapValues { HashSet(it.value) }, ops.size,
+    )
+
+    private fun restore(s: Snapshot) {
+        s.cells.forEachIndexed { i, c -> book.sheets.getOrNull(i)?.let { sh -> sh.cells.clear(); sh.cells.putAll(c); sh.widths = s.widths[i]; sh.measure() } }
+        edited.clear(); s.edited.forEach { (k, v) -> edited[k] = HashSet(v) }
+        computed.clear(); s.computed.forEach { (k, v) -> computed[k] = HashMap(v) }
+        stale.clear(); s.stale.forEach { (k, v) -> stale[k] = HashSet(v) }
+        while (ops.size > s.ops) ops.removeAt(ops.lastIndex)
+        deps = null
+    }
+
+    /** Tables and pivot tables on sheet [si], as the file has them: (kind, range). */
+    private val objects = HashMap<Int, List<Pair<String, String>>>()
+    private fun objects(si: Int): List<Pair<String, String>> = objects.getOrPut(si) {
+        val path = book.sheets[si].path
+        val dir = path.substringBeforeLast('/') + "/"
+        val rels = book.pkg.read("${dir}_rels/${path.substringAfterLast('/')}.rels") ?: return@getOrPut emptyList()
+        Xml.parse(rels).documentElement.kids().mapNotNull { r ->
+            val type = r.getAttribute("Type").substringAfterLast('/')
+            if (type != "table" && type != "pivotTable") return@mapNotNull null
+            val part = book.pkg.read(DocxReader.resolve(dir, r.getAttribute("Target"))) ?: return@mapNotNull null
+            val root = Xml.parse(part).documentElement
+            type to (if (type == "table") root.getAttribute("ref") else root.kids().firstOrNull { it.tagName.endsWith("location") }?.getAttribute("ref") ?: "")
+        }
+    }
+
+    /** Why [op] can't be done, or null. */
+    private fun blocked(op: XShift.Op): String? {
+        val list = objects(op.sheet)
+        if (list.any { it.first == "pivotTable" }) return "This sheet has a pivot table, so MockOpen can't add or remove its rows and columns"
+        for ((_, original) in list) {
+            // where the table is now, after the changes made since opening
+            var ref: String? = original
+            for (o in ops) if (o.sheet == op.sheet) ref = ref?.let { XShift.ref(it, o) }
+            val parts = ref?.split(':')?.mapNotNull { Addr.parse(it.replace("$", "")) } ?: continue
+            if (parts.size != 2) continue
+            val (r1, c1) = parts[0]; val (_, c2) = parts[1]
+            if (!op.rows) {
+                val hits = if (op.n > 0) op.at in (c1 + 1)..c2 else op.at <= c2 && op.at - op.n - 1 >= c1
+                if (hits) return "That column is part of a table, and MockOpen can't change a table's columns yet"
+            } else if (op.n < 0 && r1 in op.at until op.at - op.n) return "That row is a table's header, so it can't be deleted"
+        }
+        return null
+    }
+
+    /**
+     * Inserts [n] rows (or columns, when [rows] is false) before [at] in the current sheet, or deletes -[n] of
+     * them from [at] on. Returns why it couldn't, or null.
+     */
+    fun shape(rows: Boolean, at: Int, n: Int): String? {
+        val op = XShift.Op(current, rows, at, n)
+        blocked(op)?.let { return it }
+        val before = snapshot()
+        reshape(op)
+        push(Shape(op, before)); redoStack.clear()
+        done()
+        return null
+    }
+
+    private fun reshape(op: XShift.Op) {
+        val target = book.sheets[op.sheet]
+        fun move(k: Long): Long? {
+            val r = Addr.row(k); val c = Addr.col(k)
+            return if (op.rows) XShift.map(r, op)?.let { Addr.key(it, c) } else XShift.map(c, op)?.let { Addr.key(r, it) }
+        }
+        val moved = HashMap<Long, XCell>()
+        for ((k, v) in target.cells) move(k)?.let { moved[it] = v }
+        target.cells.clear(); target.cells.putAll(moved)
+        edited[op.sheet]?.let { e -> edited[op.sheet] = e.mapNotNullTo(HashSet()) { move(it) } }
+        stale[op.sheet]?.let { e -> stale[op.sheet] = e.mapNotNullTo(HashSet()) { move(it) } }
+        computed[op.sheet]?.let { m -> computed[op.sheet] = HashMap<Long, CellValue>().also { out -> for ((k, v) in m) move(k)?.let { out[it] = v } } }
+        if (!op.rows) target.widths = target.widths.entries.mapNotNull { (c, w) -> XShift.map(c, op)?.let { it to w } }.toMap()
+        // Formulas everywhere: the ones whose references moved are worked out again. All of this sheet's are
+        // written out in full when saving, as a shared formula's copies can't follow a change in between them.
+        val changed = ArrayList<Pair<Int, Long>>()
+        book.sheets.forEachIndexed { si, sh ->
+            for ((k, cell) in sh.cells.entries.toList()) {
+                val f = cell.formula ?: continue
+                val nf = XShift.formula(f, si == op.sheet, target.name, op)
+                if (nf != f) { sh.cells[k] = cell.copy(formula = nf); changed += si to k }
+                if (nf != f || si == op.sheet) edited.getOrPut(si) { HashSet() } += k
+            }
+            sh.measure()
+        }
+        ops += op
+        deps = null
+        recalc(changed)
     }
 
     private fun node(f: String): Formula.Node? = parsed.getOrPut(f) { try { Formula.parse(f) } catch (e: Exception) { null } }
@@ -672,11 +787,12 @@ class XlsxWriter(private val d: SheetDoc) {
 
     fun parts(): Map<String, ByteArray> {
         val out = LinkedHashMap<String, ByteArray>()
-        val touched = (d.edited.keys + d.computed.keys + d.added.map { d.book.sheets.indexOf(it) }).toSet()
+        val shaped = d.ops.map { it.sheet }.toSet()
+        val touched = (d.edited.keys + d.computed.keys + d.added.map { d.book.sheets.indexOf(it) } + shaped).toSet()
         for (si in touched) {
             val sh = d.book.sheets[si]
             val keys = (d.edited[si].orEmpty() + d.computed[si]?.keys.orEmpty()).toSet()
-            if (keys.isEmpty() && sh !in d.added) continue
+            if (keys.isEmpty() && sh !in d.added && si !in shaped) continue
             out[sh.path] = sheet(sh, si, keys).toByteArray()
         }
         if (touched.isNotEmpty()) {
@@ -698,7 +814,35 @@ class XlsxWriter(private val d: SheetDoc) {
             relXml?.let { out[rels] = it.toByteArray() }
             types?.let { out["[Content_Types].xml"] = it.toByteArray() }
         }
+        if (d.ops.isNotEmpty()) shapeParts(out)
         return out
+    }
+
+    /** The parts that follow a sheet's cells around after rows or columns were inserted or deleted. */
+    private fun shapeParts(out: MutableMap<String, ByteArray>) {
+        fun xml(root: Element) = ("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n" + Xml.string(root)).toByteArray()
+        for (si in d.ops.map { it.sheet }.distinct()) {
+            val sh = d.book.sheets[si]
+            val ops = d.ops.filter { it.sheet == si }
+            val dir = sh.path.substringBeforeLast('/') + "/"
+            val rels = d.book.pkg.read("${dir}_rels/${sh.path.substringAfterLast('/')}.rels") ?: continue
+            for (r in Xml.parse(rels).documentElement.kids()) {
+                val path = DocxReader.resolve(dir, r.getAttribute("Target"))
+                val bytes = d.book.pkg.read(path) ?: continue
+                when (r.getAttribute("Type").substringAfterLast('/')) {
+                    "drawing" -> out[path] = Xml.parse(bytes).documentElement.also { e -> ops.forEach { XShift.drawing(e, it) } }.let(::xml)
+                    "comments" -> out[path] = Xml.parse(bytes).documentElement.also { e -> ops.forEach { XShift.comments(e, it) } }.let(::xml)
+                    "table" -> out[path] = Xml.parse(bytes).documentElement.also { e -> ops.forEach { XShift.table(e, it) } }.let(::xml)
+                    "vmlDrawing" -> out[path] = ops.fold(String(bytes)) { x, op -> XShift.vml(x, op) }.toByteArray()
+                }
+            }
+        }
+        // Charts anywhere may read the moved cells.
+        for (path in d.book.pkg.names().filter { it.contains("/charts/chart") && it.endsWith(".xml") && !it.contains("_rels") }) {
+            val bytes = d.book.pkg.read(path) ?: continue
+            if (d.ops.none { op -> String(bytes).contains(d.book.sheets[op.sheet].name) }) continue
+            out[path] = Xml.parse(bytes).documentElement.also { e -> d.ops.forEach { op -> XShift.chart(e, d.book.sheets[op.sheet].name, op) } }.let(::xml)
+        }
     }
 
     /** An id for the [i]th added sheet's relationship that the workbook doesn't use. */
@@ -716,7 +860,7 @@ class XlsxWriter(private val d: SheetDoc) {
     }
 
     /** Parts to leave out of the saved file. */
-    fun removed(): Set<String> = if (d.edited.isEmpty() && d.computed.isEmpty() && d.added.isEmpty()) emptySet() else setOfNotNull(calcChain())
+    fun removed(): Set<String> = if (d.edited.isEmpty() && d.computed.isEmpty() && d.added.isEmpty() && d.ops.isEmpty()) emptySet() else setOfNotNull(calcChain())
 
     private fun workbook(bytes: ByteArray): String {
         val dom = Xml.parse(bytes)
@@ -730,6 +874,10 @@ class XlsxWriter(private val d: SheetDoc) {
             if (next != null) root.insertBefore(calc, next) else root.appendChild(calc)
         }
         calc!!.setAttribute("fullCalcOnLoad", "1")
+        // Defined names ("Totals" = Sheet1!$B$9) follow inserted and deleted rows and columns.
+        root.kids().firstOrNull { local(it) == "definedNames" }?.kids()?.forEach { n ->
+            n.textContent = d.ops.fold(n.textContent) { f, op -> XShift.formula(f, false, d.book.sheets[op.sheet].name, op) }
+        }
         if (d.added.isNotEmpty()) {
             val sheets = root.kids().first { local(it) == "sheets" }
             var id = sheets.kids().maxOfOrNull { it.getAttribute("sheetId").toIntOrNull() ?: 0 } ?: 0
@@ -745,6 +893,7 @@ class XlsxWriter(private val d: SheetDoc) {
     private fun sheet(sh: XSheet, si: Int, keys: Set<Long>): String {
         val dom = Xml.parse(d.book.pkg.read(sh.path) ?: """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>""".toByteArray())
         val root = dom.documentElement
+        for (op in d.ops) if (op.sheet == si) XShift.sheet(root, sh.name, op)
         val prefix = root.tagName.substringBefore(':', "").let { if (it.isEmpty()) "" else "$it:" }
         val data = root.kids().firstOrNull { local(it) == "sheetData" } ?: dom.createElement("${prefix}sheetData").also { root.appendChild(it) }
         val rows = HashMap<Int, Element>()
