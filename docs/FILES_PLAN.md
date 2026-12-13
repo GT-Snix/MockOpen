@@ -83,7 +83,9 @@ own paragraph split, runs with size, bold and italic, headings from size against
 rejoined, ligatures expanded, page breaks kept, textless pages as pictures. Excel, PowerPoint and RTF
 output aren't planned: a PDF has no cells or slides to find. v0.11.0: C2 shapes (line, arrow, oval, cloud,
 polygon), C5 opacity for pen, boxes and shapes, D2 form marks (tick, cross, dot, rounded box), D4 initials. One
-Shape mark, drawn from shared polylines on screen and in the PDF. Next: C1 (markup by dragging across text), then E2 and E3, then C3 (comments, after
+Shape mark, drawn from shared polylines on screen and in the PDF. v0.12.0: C1, Mark text (highlight,
+underline, strike out) by dragging across the page's text, picked from character boxes in the file's own
+order so a drag stays in its column. Next: E2 and E3, then C3 (comments, after
 marks become real PDF annotations).
 
 1. **Scanner**: camera pages, corner drag with an auto suggestion, filters Original / Auto colour /

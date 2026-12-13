@@ -65,6 +65,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Done
+import androidx.compose.material.icons.outlined.FormatUnderlined
+import androidx.compose.runtime.produceState
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HighlightAlt
 import androidx.compose.material.icons.outlined.Image
@@ -144,6 +146,7 @@ private val TOOLS = listOf(
     ToolInfo(Tool.Select, "Select", Icons.Outlined.HighlightAlt),
     ToolInfo(Tool.Pen, "Pen", Icons.Outlined.Draw),
     ToolInfo(Tool.Highlight, "Highlight", Icons.Outlined.BorderColor),
+    ToolInfo(Tool.Markup, "Mark text", Icons.Outlined.FormatUnderlined),
     ToolInfo(Tool.Text, "Text", Icons.Outlined.TextFields),
     ToolInfo(Tool.Box, "Box", Icons.Outlined.CropSquare),
     ToolInfo(Tool.Shapes, "Shapes", Icons.Outlined.Category),
@@ -181,6 +184,7 @@ fun Viewer(vm: EditorVM) {
         mutableStateMapOf(
             Tool.Pen to ToolStyle(INK_COLORS[1], 1.6f),
             Tool.Highlight to ToolStyle(HL_COLORS[0], 13f),
+            Tool.Markup to ToolStyle(HL_COLORS[0], 0f, markup = MarkupKind.Highlight),
             Tool.Text to ToolStyle(INK_COLORS[0], 14f),
             Tool.Box to ToolStyle(INK_COLORS[2], 1.6f),
             Tool.Shapes to ToolStyle(INK_COLORS[2], 1.6f, kind = ShapeKind.Arrow),
@@ -377,7 +381,7 @@ fun Viewer(vm: EditorVM) {
                         onDelete = { vm.removeAnnots(sel.first, setOf(sel.second)); selected = null },
                         onDone = { selected = null },
                     )
-                    tool in WIDTHS || tool == Tool.Text -> StyleBar(
+                    tool in WIDTHS || tool == Tool.Text || tool == Tool.Markup -> StyleBar(
                         tool = tool,
                         style = styles.getValue(tool),
                         onStyle = { styles[tool] = it },
@@ -445,6 +449,10 @@ fun Viewer(vm: EditorVM) {
                 ) {
                     itemsIndexed(vm.pages, key = { _, p -> p.key }) { _, p ->
                         val activeHit = vm.hits.getOrNull(hitIndex)?.takeIf { it.pageKey == p.key }?.rects
+                        val marking = tool == Tool.Markup
+                        val pageText by produceState<PageTextState?>(null, p.sourceId, p.index, marking) {
+                            if (marking) value = PageTextState(vm.textFor(p))
+                        }
                         PageView(
                             page = p,
                             source = vm.source(p.sourceId),
@@ -458,6 +466,10 @@ fun Viewer(vm: EditorVM) {
                             onReplace = { vm.replaceAnnot(p.key, it) },
                             onRemove = { vm.removeAnnots(p.key, it) },
                             onSelect = { id -> selected = id?.let { p.key to it } },
+                            pageText = pageText,
+                            onNoText = { loading ->
+                                vm.say(if (loading) "Still reading this page's text" else "This page has no text to mark. It may be a scan; the Highlight pen works on any page.")
+                            },
                             fields = doc?.fieldsOn(p).orEmpty(),
                             onField = { f ->
                                 when {
@@ -656,9 +668,28 @@ fun ColorDot(color: Int, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun StyleBar(tool: Tool, style: ToolStyle, onStyle: (ToolStyle) -> Unit) {
-    val colors = if (tool == Tool.Highlight) HL_COLORS else INK_COLORS
+    val colors = if (tool == Tool.Highlight || style.markup == MarkupKind.Highlight) HL_COLORS else INK_COLORS
     val kinds = when (tool) { Tool.Shapes -> ShapeKind.SHAPES; Tool.Marks -> ShapeKind.MARKS; else -> null }
     val seeThrough = tool == Tool.Pen || tool == Tool.Box || tool == Tool.Shapes
+    if (tool == Tool.Markup) Row(
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        MarkupKind.entries.forEach { k ->
+            Chip(k.label, k == style.markup) {
+                // Highlights use the light highlighter colours, lines the ink colours.
+                val color = when {
+                    k == MarkupKind.Highlight && style.color !in HL_COLORS -> HL_COLORS[0]
+                    k != MarkupKind.Highlight && style.color !in INK_COLORS -> INK_COLORS[2]
+                    else -> style.color
+                }
+                onStyle(style.copy(markup = k, color = color))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text("Drag across text", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     if (kinds != null || seeThrough) Row(
         Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

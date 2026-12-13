@@ -44,13 +44,18 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-enum class Tool { Hand, Select, Pen, Highlight, Text, Box, Shapes, Whiteout, Sign, Marks, Eraser }
+enum class Tool { Hand, Select, Pen, Highlight, Markup, Text, Box, Shapes, Whiteout, Sign, Marks, Eraser }
 
 /**
  * How the tool draws. [width] is the line width in points, the text size for Text, and the mark size for Marks.
  * [kind] is the shape or mark the Shapes and Marks tools make.
  */
-data class ToolStyle(val color: Int, val width: Float, val alpha: Float = 1f, val kind: ShapeKind? = null)
+data class ToolStyle(
+    val color: Int, val width: Float, val alpha: Float = 1f, val kind: ShapeKind? = null, val markup: MarkupKind? = null,
+)
+
+/** A page's own text for the Mark text tool: null [text] once read means the page has none (a scan). */
+class PageTextState(val text: PageText?)
 
 /**
  * One page: the rendered bitmap, the user's annotations on top, and the touch handling for the
@@ -75,6 +80,10 @@ fun PageView(
     /** Form fields on this page. They are drawn always and can be tapped with the View tool. */
     fields: List<FieldView> = emptyList(),
     onField: (FieldView) -> Unit = {},
+    /** The page's text, for Mark text; null while it is still being read. */
+    pageText: PageTextState? = null,
+    /** Mark text was used on a page with no text ([loading] false) or before its text was read. */
+    onNoText: (loading: Boolean) -> Unit = {},
 ) {
     val frame = PageFrame(page.w.toDouble(), page.h.toDouble(), applied = page.rot)
     val rot = frame.applied
@@ -98,6 +107,9 @@ fun PageView(
     var moveDelta by remember { mutableStateOf<Pt?>(null) }
     val erased = remember { mutableStateListOf<Long>() }
     var draftShape by remember { mutableStateOf<Shape?>(null) }
+    val markDraft = remember { mutableStateListOf<NRect>() }
+    val curText by rememberUpdatedState(pageText)
+    val noText by rememberUpdatedState(onNoText)
     val polyDraft = remember(tool, style.kind) { mutableStateListOf<Pt>() }
 
     val cur by rememberUpdatedState(page)
@@ -116,7 +128,11 @@ fun PageView(
     fun hit(p: Pt): Annot? {
         val padX = 6f / cur.w
         return cur.annots.lastOrNull {
-            if (it is Ink) it.near(p, cur.w, cur.h, 8f) else it.bounds(cur.w, cur.h).contains(p, padX)
+            when (it) {
+                is Ink -> it.near(p, cur.w, cur.h, 8f)
+                is TextMark -> it.rects.any { r -> r.contains(p, padX) }
+                else -> it.bounds(cur.w, cur.h).contains(p, padX)
+            }
         }
     }
 
@@ -215,6 +231,26 @@ fun PageView(
                 }
             }
         }
+        Tool.Markup -> Modifier.pointerInput(tool, dw, rot) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val state = curText
+                val t = state?.text
+                if (t == null) {
+                    // Not consumed, so the page still scrolls.
+                    if (waitForUpOrCancellation() != null) noText(state == null)
+                    return@awaitEachGesture
+                }
+                down.consume()
+                val a = norm(down.position)
+                markDraft.clear(); markDraft.addAll(t.span(a, a, cur.w, cur.h))
+                val ok = track { c -> markDraft.clear(); markDraft.addAll(t.span(a, norm(c.position), cur.w, cur.h)) }
+                if (ok && markDraft.isNotEmpty()) {
+                    add(TextMark(Ids.next(), curStyle.markup ?: MarkupKind.Highlight, markDraft.toList(), curStyle.color))
+                }
+                markDraft.clear()
+            }
+        }
         Tool.Select -> Modifier.pointerInput(tool, dw, rot) {
             awaitEachGesture {
                 val down = awaitFirstDown()
@@ -245,8 +281,11 @@ fun PageView(
                 fun eraseAt(o: Offset) {
                     val p = norm(o)
                     cur.annots.forEach { a ->
-                        val touching = if (a is Ink) a.near(p, cur.w, cur.h, 10f)
-                        else a.bounds(cur.w, cur.h).contains(p)
+                        val touching = when (a) {
+                            is Ink -> a.near(p, cur.w, cur.h, 10f)
+                            is TextMark -> a.rects.any { r -> r.contains(p) }
+                            else -> a.bounds(cur.w, cur.h).contains(p)
+                        }
                         if (touching && a.id !in erased) erased.add(a.id)
                     }
                 }
@@ -298,6 +337,7 @@ fun PageView(
                 drawAnnot(Ink(0, listOf(draft.toList()), style.color, style.width, tool == Tool.Highlight, alpha = style.alpha), cw, ch, scale)
             }
             draftShape?.let { drawAnnot(it, cw, ch, scale) }
+            if (markDraft.isNotEmpty()) drawAnnot(TextMark(0, style.markup ?: MarkupKind.Highlight, markDraft.toList(), style.color), cw, ch, scale)
             if (polyDraft.isNotEmpty()) {
                 val col = Color(style.color).copy(alpha = style.alpha)
                 val path = Path()
@@ -367,6 +407,14 @@ fun DrawScope.drawAnnot(a: Annot, cw: Float, ch: Float, scale: Float) {
             val col = Color(a.color).copy(alpha = a.alpha)
             if (a.filled) drawRect(col, tl, sz)
             else drawRect(col, tl, sz, style = Stroke(a.width * scale))
+        }
+        is TextMark -> {
+            if (a.kind == MarkupKind.Highlight) {
+                for (r in a.rects) drawNRect(r, cw, ch, Color(a.color).copy(alpha = 0.4f), BlendMode.Multiply)
+            } else for (r in a.rects) {
+                val (y, w) = a.lineAt(r, ch / scale)
+                drawLine(Color(a.color), Offset(r.l * cw, y * ch), Offset(r.r * cw, y * ch), w * scale)
+            }
         }
         is Shape -> {
             val col = Color(a.color).copy(alpha = a.alpha)

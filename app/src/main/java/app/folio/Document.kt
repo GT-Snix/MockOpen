@@ -150,6 +150,7 @@ class Document private constructor(
             sources.remove(id)?.let { s -> runCatching { s.close() }; s.file.delete() }
         }
         textCache.clear()
+        flowCache.clear()
     }
 
     // ---------- history ----------
@@ -319,6 +320,13 @@ class Document private constructor(
     fun clearSearch() { hits = emptyList() }
 
     /** The text on the page with [key], trimmed; empty if it has none (a scan). */
+    private val flowCache = ConcurrentHashMap<Int, List<PageText>>()
+
+    /** The page's own text in the file's order (column by column), for Mark text; read in the background. */
+    suspend fun textFor(p: PageRef): PageText? = withContext(Dispatchers.Default) {
+        flowCache.getOrPut(p.sourceId) { sources[p.sourceId]?.let { PdfOps.extractText(it.file, sorted = false) } ?: emptyList() }.getOrNull(p.index)
+    }
+
     suspend fun pageText(key: Long): String {
         val p = pages.firstOrNull { it.key == key } ?: return ""
         return withContext(Dispatchers.Default) { textOf(p)?.text?.trim().orEmpty() }

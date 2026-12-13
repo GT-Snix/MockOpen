@@ -8,6 +8,10 @@ A light, ad-free Android app for reading, marking up and making PDFs.
 Anything the user adds on top of a page: ink, a highlighter stroke, text, a box, a shape, a form mark, a cover, a signature or initials.
 _Avoid_: Annot, annotation (when meaning what the user drew), drawing
 
+**Text mark**:
+A highlight, underline or strike-out made by dragging across the PDF's own words with Mark text. It follows the lines of text, unlike the Highlight pen, which is freehand.
+_Avoid_: markup (in the UI), annotation
+
 **Shape**:
 A line, arrow, oval, cloud or polygon drawn on a page. Form marks (tick, cross, dot, rounded box) are shapes too, made with the Marks tool.
 _Avoid_: stamp (a stamp is a picture), figure

@@ -9,8 +9,9 @@ stroke() {
   done
   adb shell "$cmd; input motionevent UP $3 $4"
 }
-tool_bar_end() { adb shell input swipe 900 2266 200 2266 300; sleep 1; }
-tool_bar_start() { adb shell input swipe 200 2266 900 2266 300; sleep 1; }
+# The tool bar is wider than the screen; two swipes reach either end however far it is scrolled.
+tool_bar_end() { adb shell input swipe 900 2266 100 2266 200; adb shell input swipe 900 2266 100 2266 200; sleep 1; }
+tool_bar_start() { adb shell input swipe 100 2266 900 2266 200; adb shell input swipe 100 2266 900 2266 200; sleep 1; }
 add_marks() {
   tap_text "Pen"
   stroke 150 480 900 480        # horizontal ink stroke

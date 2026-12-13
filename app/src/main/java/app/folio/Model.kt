@@ -144,6 +144,30 @@ data class Box(
         copy(rect = NRect(rect.l + dx, rect.t + dy, rect.r + dx, rect.b + dy))
 }
 
+/** How a [TextMark] marks its text. */
+enum class MarkupKind(val label: String) { Highlight("Highlight"), Underline("Underline"), Strike("Strike out") }
+
+/** Words of the PDF's own text marked by dragging across them: one rectangle per line. */
+data class TextMark(
+    override val id: Long,
+    val kind: MarkupKind,
+    val rects: List<NRect>,
+    override val color: Int,
+) : Annot {
+    override fun bounds(pw: Float, ph: Float): NRect = rects.reduce { a, b -> a.union(b) }
+    override fun offset(dx: Float, dy: Float) = copy(rects = rects.map { NRect(it.l + dx, it.t + dy, it.r + dx, it.b + dy) })
+
+    /**
+     * Where an underline or strike-out line runs across [r] (in mark space, down from the top) and how thick it
+     * is in points. A text box reaches a little below the baseline, so the underline sits just above its bottom.
+     */
+    fun lineAt(r: NRect, ph: Float): Pair<Float, Float> {
+        val h = r.b - r.t
+        val y = if (kind == MarkupKind.Underline) r.b - h * 0.1f else r.t + h * 0.55f
+        return y to (h * ph * 0.07f).coerceIn(0.6f, 2.5f)
+    }
+}
+
 /** What a [Shape] is. The first five are drawn shapes; the rest are quick marks for filling in paper forms. */
 enum class ShapeKind(val label: String) {
     Line("Line"), Arrow("Arrow"), Oval("Oval"), Cloud("Cloud"), Polygon("Polygon"),

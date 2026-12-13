@@ -39,6 +39,7 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
 - Quick Preview: a PDF opened from WhatsApp, Gmail or a file manager shows in a card over that app, with the app behind it blurred on Android 12+. From the card: Open in MockOpen, Share, Print, Open with another app, or one tap into PDF apps you pin in Settings. Password files unlock right in the card. It can be turned off in Settings on Home
 - Smooth continuous scrolling, pinch or double-tap to zoom
 - Pen, highlighter, text, boxes, and a white "cover" tool for hiding or replacing text
+- Mark text: drag across a PDF's own words to highlight, underline or strike them out. The mark follows the lines of text, column by column
 - Shapes: lines, arrows, ovals, clouds and polygons (tap each corner). Pen, boxes and shapes can be see-through, at 60% or 30%
 - Marks for filling in paper forms that have no fields: tap to place a tick, cross or dot in one of three sizes, or drag a rounded box around an answer
 - Draw your signature once and stamp it anywhere, or type your name in a script, classic or plain style. Typed signatures are saved as letter shapes, so they look the same in every PDF app
@@ -99,6 +100,7 @@ Folio stay in Documents/Folio, and the app still lists and reuses them.
 - Added text uses the phone's Roboto font, so Latin, Greek and Cyrillic work. Scripts Roboto doesn't cover (Devanagari, Telugu, CJK) turn into "?" when saved.
 - Form fields that use the PDF's standard fonts only take Latin letters. Saving a name like "Zoë Ωmega" into one fails with a message saying so.
 - PDF to Word gives text you can edit, not a copy of the layout. Columns side by side come out one after another, tables come out as lines of text, running headers and page numbers stay in the text, and the fonts are Word's own. Scanned pages come out as pictures, since MockOpen doesn't read text from pictures. A word broken with a hyphen at the end of a line is joined back up, which now and then also joins a real hyphenated word ("well-known") that happened to break there.
+- Mark text needs the page's own text, so it doesn't work on scans (the Highlight pen does). It follows the order the text is stored in the file, which is column by column in almost every PDF; in a file that stores its text in an odd order, a drag can mark more than the words between your fingers.
 - "Make a smaller copy" only shrinks pictures and scans. A PDF that is mostly text stays about the same size, and MockOpen says so.
 - Forms are read in the background after a file opens. On Android 15 and newer, files without a form are skipped. On older versions every file is read once, which briefly uses more memory on very large PDFs.
 - Signature fields and form buttons that run scripts are shown but can't be used.

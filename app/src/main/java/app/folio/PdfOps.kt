@@ -35,17 +35,53 @@ class PageText(val text: String, val boxes: List<NRect?>) {
         val out = ArrayList<List<NRect>>()
         var i = hay.indexOf(needle)
         while (i >= 0) {
-            val rects = ArrayList<NRect>()
-            for (j in i until minOf(i + needle.length, boxes.size)) {
-                val b = boxes[j] ?: continue
-                val last = rects.lastOrNull()
-                if (last != null && b.t < last.b && b.b > last.t) rects[rects.size - 1] = last.union(b)
-                else rects += b
-            }
+            val rects = lines(i, i + needle.length - 1)
             if (rects.isNotEmpty()) out += rects
             i = hay.indexOf(needle, i + 1)
         }
         return out
+    }
+
+    /** The characters [from] to [to] (inclusive) as one rectangle per line. */
+    fun lines(from: Int, to: Int): List<NRect> {
+        val rects = ArrayList<NRect>()
+        for (j in from.coerceAtLeast(0)..minOf(to, boxes.size - 1)) {
+            val b = boxes[j] ?: continue
+            val last = rects.lastOrNull()
+            if (last != null && b.t < last.b && b.b > last.t) rects[rects.size - 1] = last.union(b)
+            else rects += b
+        }
+        return rects
+    }
+
+    /**
+     * The character nearest [p] on a page of [pw] by [ph] points, if one is within [maxPt] points. Distance up
+     * and down counts three times, so a finger between two lines picks the line it is on.
+     */
+    fun indexAt(p: Pt, pw: Float, ph: Float, maxPt: Float = 40f): Int? {
+        var best = -1; var bestD = Float.MAX_VALUE
+        boxes.forEachIndexed { i, b ->
+            if (b == null) return@forEachIndexed
+            val dx = (if (p.x < b.l) b.l - p.x else if (p.x > b.r) p.x - b.r else 0f) * pw
+            val dy = (if (p.y < b.t) b.t - p.y else if (p.y > b.b) p.y - b.b else 0f) * ph
+            val d = dx + dy * 3
+            if (d < bestD) { bestD = d; best = i }
+        }
+        return best.takeIf { it >= 0 && bestD <= maxPt }
+    }
+
+    /** The text from the character nearest [a] to the one nearest [b], in reading order, as line rectangles. */
+    fun span(a: Pt, b: Pt, pw: Float, ph: Float): List<NRect> {
+        val i = indexAt(a, pw, ph) ?: return emptyList()
+        val j = indexAt(b, pw, ph) ?: return emptyList()
+        return lines(minOf(i, j), maxOf(i, j))
+    }
+
+    /** The words of [span], for showing or copying. */
+    fun textOf(a: Pt, b: Pt, pw: Float, ph: Float): String {
+        val i = indexAt(a, pw, ph) ?: return ""
+        val j = indexAt(b, pw, ph) ?: return ""
+        return text.substring(minOf(i, j), maxOf(i, j) + 1).trim()
     }
 }
 
@@ -191,6 +227,28 @@ object PdfOps {
                             cs.stroke()
                         }
                     }
+                    is TextMark -> {
+                        if (a.kind == MarkupKind.Highlight) {
+                            cs.setGraphicsStateParameters(PDExtendedGraphicsState().apply {
+                                nonStrokingAlphaConstant = 0.4f
+                                blendMode = BlendMode.MULTIPLY
+                            })
+                            cs.setNonStrokingColor(c[0], c[1], c[2])
+                            for (r in a.rects) {
+                                val p = map(r.l, r.t); val q = map(r.r, r.b)
+                                cs.addRect(minOf(p[0], q[0]), minOf(p[1], q[1]), abs(p[0] - q[0]), abs(p[1] - q[1]))
+                            }
+                            cs.fill()
+                        } else {
+                            cs.setStrokingColor(c[0], c[1], c[2])
+                            for (r in a.rects) {
+                                val (y, w) = a.lineAt(r, dispH)
+                                cs.setLineWidth(w)
+                                val p = map(r.l, y); val q = map(r.r, y)
+                                cs.moveTo(p[0], p[1]); cs.lineTo(q[0], q[1]); cs.stroke()
+                            }
+                        }
+                    }
                     is Shape -> {
                         cs.setStrokingColor(c[0], c[1], c[2])
                         cs.setNonStrokingColor(c[0], c[1], c[2])
@@ -225,14 +283,17 @@ object PdfOps {
         }
     }
 
-    /** Text with per-character boxes, for search and copy. */
-    fun extractText(file: File): List<PageText> = load(file).use { doc ->
+    /**
+     * Text with per-character boxes, for search and copy. [sorted] orders it top to bottom across the page;
+     * otherwise it comes in the file's own order, which usually follows each column down, as Mark text needs.
+     */
+    fun extractText(file: File, sorted: Boolean = true): List<PageText> = load(file).use { doc ->
         (0 until doc.numberOfPages).map { i ->
             val page = doc.getPage(i)
             val cb = page.cropBox
             val frame = PageFrame.forUserBox(cb.width.toDouble(), cb.height.toDouble(), page.rotation)
             val st = Collector(frame)
-            st.sortByPosition = true
+            st.sortByPosition = sorted
             st.startPage = i + 1
             st.endPage = i + 1
             runCatching { st.getText(doc) }

@@ -82,6 +82,22 @@ class SignatureAndPictureTest {
         assertEquals(android.graphics.Color.WHITE, px(0.5f, 0.55f))
     }
 
+    /** A highlight tints its words' box yellow; an underline is a line near the box's bottom, not through the middle. */
+    @Test fun textMarksAreDrawnIntoTheSavedPdf() {
+        val blank = File(dir, "marks.pdf"); PdfOps.blankPdf(blank)
+        val hl = TextMark(1, MarkupKind.Highlight, listOf(NRect(0.2f, 0.2f, 0.6f, 0.23f)), 0xFFFFE14D.toInt())
+        val ul = TextMark(2, MarkupKind.Underline, listOf(NRect(0.2f, 0.5f, 0.6f, 0.53f)), 0xFFC62828.toInt())
+        val out = File(dir, "marks-out.pdf")
+        PdfOps.export(mapOf(1 to FileSource(1, blank)), listOf(PageRef(1, 1, 0, 595f, 842f, annots = listOf(hl, ul))), out)
+        val bmp = Pictures.render(out, 0, 1190)
+        fun px(x: Float, y: Float) = bmp.getPixel((x * bmp.width).toInt(), (y * bmp.height).toInt())
+        val h = px(0.4f, 0.215f)
+        assertTrue("highlight ${Integer.toHexString(h)}", android.graphics.Color.red(h) > 240 && android.graphics.Color.blue(h) in 120..220)
+        assertEquals(android.graphics.Color.WHITE, px(0.4f, 0.515f))
+        val lineRow = (0..40).map { px(0.4f, 0.5f + it * 0.00075f) }.indexOfFirst { android.graphics.Color.green(it) < 120 }
+        assertTrue("underline row $lineRow", lineRow > 28)
+    }
+
     @Test fun aPagePictureKeepsTheShapeOfThePage() {
         val blank = File(dir, "a4.pdf"); PdfOps.blankPdf(blank)
         val bmp = Pictures.render(blank, 0, 2000)

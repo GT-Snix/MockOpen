@@ -721,6 +721,9 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     fun clearSearch() { doc?.clearSearch() }
 
+    /** Page [p]'s text for Mark text, or null if the page has none (a scan). */
+    suspend fun textFor(p: PageRef): PageText? = doc?.textFor(p)?.takeIf { t -> t.boxes.any { it != null } }
+
     fun copyPageText(key: Long, onText: (String) -> Unit) = work("Reading text") {
         val t = doc?.pageText(key) ?: return@work
         if (t.isEmpty()) say("No text on this page (it may be a scan)") else onText(t)
