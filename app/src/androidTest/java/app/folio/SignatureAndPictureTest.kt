@@ -62,6 +62,26 @@ class SignatureAndPictureTest {
         assertEquals(0, outside)
     }
 
+    /** A see-through red oval and a solid blue arrow are drawn into the saved page, the oval blended with white. */
+    @Test fun shapesAndOpacityAreDrawnIntoTheSavedPdf() {
+        val blank = File(dir, "shapes.pdf"); PdfOps.blankPdf(blank)
+        val oval = Shape(1, ShapeKind.Oval, listOf(Pt(0.2f, 0.2f), Pt(0.6f, 0.4f)), 0xFFFF0000.toInt(), 6f, alpha = 0.3f)
+        val arrow = Shape(2, ShapeKind.Arrow, listOf(Pt(0.1f, 0.7f), Pt(0.9f, 0.7f)), 0xFF0000FF.toInt(), 3f)
+        val dot = Shape(3, ShapeKind.Dot, listOf(Pt(0.48f, 0.88f), Pt(0.52f, 0.9f)), 0xFF000000.toInt(), 1f)
+        val out = File(dir, "shapes-out.pdf")
+        PdfOps.export(mapOf(1 to FileSource(1, blank)), listOf(PageRef(1, 1, 0, 595f, 842f, annots = listOf(oval, arrow, dot))), out)
+        val bmp = Pictures.render(out, 0, 1190)
+        fun px(x: Float, y: Float) = bmp.getPixel((x * bmp.width).toInt(), (y * bmp.height).toInt())
+        // left edge of the oval: light red, not solid red
+        val o = (0 until 12).map { px(0.2f + it * 0.001f, 0.3f) }.minBy { android.graphics.Color.green(it) }
+        assertTrue("oval ${Integer.toHexString(o)}", android.graphics.Color.red(o) > 240 && android.graphics.Color.green(o) in 120..230)
+        val a = px(0.5f, 0.7f)
+        assertTrue("arrow ${Integer.toHexString(a)}", android.graphics.Color.blue(a) > 200 && android.graphics.Color.red(a) < 60)
+        val d = px(0.5f, 0.89f)
+        assertTrue("dot ${Integer.toHexString(d)}", android.graphics.Color.red(d) < 60)
+        assertEquals(android.graphics.Color.WHITE, px(0.5f, 0.55f))
+    }
+
     @Test fun aPagePictureKeepsTheShapeOfThePage() {
         val blank = File(dir, "a4.pdf"); PdfOps.blankPdf(blank)
         val bmp = Pictures.render(blank, 0, 2000)

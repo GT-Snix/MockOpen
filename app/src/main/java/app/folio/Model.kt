@@ -3,7 +3,13 @@ package app.folio
 import android.graphics.Paint
 import android.graphics.Typeface
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Coordinates for everything drawn on a page are normalised (0..1) against the page
@@ -57,6 +63,8 @@ data class Ink(
     val highlighter: Boolean = false,
     /** The strokes are closed outlines to fill (even-odd), not lines: a typed signature's letters. */
     val fill: Boolean = false,
+    /** 1 is solid; less lets the page show through. The highlighter has its own fixed see-through look. */
+    val alpha: Float = 1f,
 ) : Annot {
     override fun bounds(pw: Float, ph: Float): NRect {
         var l = Float.MAX_VALUE; var t = Float.MAX_VALUE
@@ -129,10 +137,152 @@ data class Box(
     override val color: Int,
     val width: Float,
     val filled: Boolean,
+    val alpha: Float = 1f,
 ) : Annot {
     override fun bounds(pw: Float, ph: Float) = rect
     override fun offset(dx: Float, dy: Float) =
         copy(rect = NRect(rect.l + dx, rect.t + dy, rect.r + dx, rect.b + dy))
+}
+
+/** What a [Shape] is. The first five are drawn shapes; the rest are quick marks for filling in paper forms. */
+enum class ShapeKind(val label: String) {
+    Line("Line"), Arrow("Arrow"), Oval("Oval"), Cloud("Cloud"), Polygon("Polygon"),
+    Tick("Tick"), Cross("Cross"), Dot("Dot"), RoundBox("Box");
+
+    /** Placed with one tap at a set size, rather than dragged. */
+    val byTap: Boolean get() = this == Tick || this == Cross || this == Dot
+
+    /** Two points that are the ends of a line, rather than corners of a box. */
+    val isLine: Boolean get() = this == Line || this == Arrow
+
+    companion object {
+        val SHAPES = listOf(Line, Arrow, Oval, Cloud, Polygon)
+        val MARKS = listOf(Tick, Cross, Dot, RoundBox)
+    }
+}
+
+/**
+ * A line, arrow, oval, cloud, polygon or form mark. [pts] are a line's two ends, a box's two corners, or a
+ * polygon's corners. [rot] is the page's MockOpen rotation when it was placed, so a tick stays upright.
+ */
+data class Shape(
+    override val id: Long,
+    val kind: ShapeKind,
+    val pts: List<Pt>,
+    override val color: Int,
+    val width: Float,
+    val alpha: Float = 1f,
+    val rot: Int = 0,
+) : Annot {
+    override fun bounds(pw: Float, ph: Float): NRect {
+        val extra = width / 2 + when (kind) {
+            ShapeKind.Arrow -> ShapeGeometry.headLength(width)
+            ShapeKind.Cloud -> ShapeGeometry.bumpRadius(this, pw, ph)
+            else -> 0f
+        }
+        var r = NRect(pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
+        r = NRect(r.l - extra / pw, r.t - extra / ph, r.r + extra / pw, r.b + extra / ph)
+        return r
+    }
+
+    override fun offset(dx: Float, dy: Float) = copy(pts = pts.map { Pt(it.x + dx, it.y + dy) })
+}
+
+/** One piece of a drawn shape, in mark space: a line through [pts], closed or open, stroked or filled. */
+data class Poly(val pts: List<Pt>, val closed: Boolean, val fill: Boolean)
+
+/**
+ * A [Shape] as lines and filled outlines, shared by the screen and the PDF writer so both draw the same thing.
+ * Worked out in points, so circles stay round on any page.
+ */
+object ShapeGeometry {
+    fun headLength(width: Float) = maxOf(7f, width * 4.5f)
+
+    fun bumpRadius(s: Shape, pw: Float, ph: Float): Float {
+        val w = abs(s.pts[1].x - s.pts[0].x) * pw
+        val h = abs(s.pts[1].y - s.pts[0].y) * ph
+        return (minOf(w, h) / 7f).coerceIn(3f, 12f)
+    }
+
+    fun polys(s: Shape, pw: Float, ph: Float): List<Poly> {
+        fun n(x: Float, y: Float) = Pt(x / pw, y / ph)
+        val p = s.pts.map { Pt(it.x * pw, it.y * ph) }
+        if (p.isEmpty()) return emptyList()
+        if (s.kind == ShapeKind.Polygon) return listOf(Poly(s.pts, closed = true, fill = false))
+        if (p.size < 2) return emptyList()
+        val a = p[0]; val b = p[1]
+        val l = minOf(a.x, b.x); val t = minOf(a.y, b.y); val r = maxOf(a.x, b.x); val bt = maxOf(a.y, b.y)
+        val cx = (l + r) / 2; val cy = (t + bt) / 2; val w = r - l; val h = bt - t
+        // A point at (u, v) of the box, 0..1 each way, turned so the mark reads upright on a rotated page.
+        fun inBox(u: Float, v: Float): Pt {
+            val d = PageFrame.upright(((u - 0.5f) * w).toDouble(), ((v - 0.5f) * h).toDouble(), s.rot)
+            return n(cx + d.x.toFloat(), cy + d.y.toFloat())
+        }
+        fun ellipse(rx: Float, ry: Float, steps: Int = 72) = (0 until steps).map { i ->
+            val ang = 2 * PI * i / steps
+            n(cx + rx * cos(ang).toFloat(), cy + ry * sin(ang).toFloat())
+        }
+        return when (s.kind) {
+            ShapeKind.Line -> listOf(Poly(listOf(n(a.x, a.y), n(b.x, b.y)), false, false))
+            ShapeKind.Arrow -> {
+                val len = hypot(b.x - a.x, b.y - a.y)
+                if (len < 0.01f) return emptyList()
+                val ux = (b.x - a.x) / len; val uy = (b.y - a.y) / len
+                val hl = minOf(headLength(s.width), len * 0.6f)
+                val hw = hl * 0.45f
+                val base = Pt(b.x - ux * hl, b.y - uy * hl)
+                // The shaft stops inside the head, so a see-through arrow doesn't show a darker overlap.
+                val end = Pt(b.x - ux * hl * 0.7f, b.y - uy * hl * 0.7f)
+                listOf(
+                    Poly(listOf(n(a.x, a.y), n(end.x, end.y)), false, false),
+                    Poly(listOf(n(b.x, b.y), n(base.x - uy * hw, base.y + ux * hw), n(base.x + uy * hw, base.y - ux * hw)), true, true),
+                )
+            }
+            ShapeKind.Oval -> listOf(Poly(ellipse(w / 2, h / 2), true, false))
+            ShapeKind.Cloud -> listOf(Poly(cloud(s, cx, cy, w, h, pw, ph), true, false))
+            ShapeKind.Tick -> listOf(Poly(listOf(inBox(0.12f, 0.55f), inBox(0.4f, 0.82f), inBox(0.9f, 0.18f)), false, false))
+            ShapeKind.Cross -> listOf(
+                Poly(listOf(inBox(0.18f, 0.18f), inBox(0.82f, 0.82f)), false, false),
+                Poly(listOf(inBox(0.82f, 0.18f), inBox(0.18f, 0.82f)), false, false),
+            )
+            ShapeKind.Dot -> listOf(Poly(ellipse(w * 0.3f, h * 0.3f, 32), true, true))
+            ShapeKind.RoundBox -> {
+                val rad = minOf(minOf(w, h) * 0.25f, 10f)
+                val out = ArrayList<Pt>()
+                fun corner(ccx: Float, ccy: Float, from: Double) {
+                    for (i in 0..8) { val ang = from + PI / 2 * i / 8; out += n(ccx + rad * cos(ang).toFloat(), ccy + rad * sin(ang).toFloat()) }
+                }
+                corner(r - rad, t + rad, -PI / 2); corner(r - rad, bt - rad, 0.0); corner(l + rad, bt - rad, PI / 2); corner(l + rad, t + rad, PI)
+                listOf(Poly(out, true, false))
+            }
+            ShapeKind.Polygon -> emptyList()
+        }
+    }
+
+    /** Half-circle bumps standing on an ellipse inside the box, like a speech cloud. */
+    private fun cloud(s: Shape, cx: Float, cy: Float, w: Float, h: Float, pw: Float, ph: Float): List<Pt> {
+        val br = bumpRadius(s, pw, ph)
+        val rx = (w / 2 - br * 0.6f).coerceAtLeast(br); val ry = (h / 2 - br * 0.6f).coerceAtLeast(br)
+        val perimeter = (PI * (3 * (rx + ry) - sqrt((3 * rx + ry) * (rx + 3 * ry).toDouble()))).toFloat()
+        val count = (perimeter / (br * 1.8f)).toInt().coerceIn(6, 60)
+        val base = (0 until count).map { i -> val ang = 2 * PI * i / count; Pt(cx + rx * cos(ang).toFloat(), cy + ry * sin(ang).toFloat()) }
+        val out = ArrayList<Pt>()
+        for (i in 0 until count) {
+            val p0 = base[i]; val p1 = base[(i + 1) % count]
+            val mx = (p0.x + p1.x) / 2; val my = (p0.y + p1.y) / 2
+            val rad = hypot(p1.x - p0.x, p1.y - p0.y) / 2
+            val a0 = atan2((p0.y - my).toDouble(), (p0.x - mx).toDouble())
+            // Go round the side facing away from the middle.
+            val outward = atan2((my - cy).toDouble(), (mx - cx).toDouble())
+            val viaPlus = cos(a0 + PI / 2 - outward) > 0
+            val sweep = if (viaPlus) PI else -PI
+            for (k in 0..10) {
+                val ang = a0 + sweep * k / 10
+                out += Pt((mx + rad * cos(ang).toFloat()) / pw, (my + rad * sin(ang).toFloat()) / ph)
+            }
+        }
+        return out
+    }
 }
 
 /**

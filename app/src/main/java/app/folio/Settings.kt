@@ -86,7 +86,7 @@ fun SettingsScreen(vm: EditorVM, onBack: () -> Unit) {
                     SwitchRow(Icons.Outlined.AutoFixHigh, "Remove shadows", vm.scanShadows, last = true) { vm.setScanDefaults(shadows = it) }
                 }
                 Head("SIGNATURES")
-                GroupCard { SetRow(Icons.Outlined.Draw, "Manage signatures", if (vm.signature == null) "None saved" else "1 saved", last = true) { signatures = true } }
+                GroupCard { SetRow(Icons.Outlined.Draw, "Manage signatures", listOfNotNull(vm.signature, vm.initials).size.let { if (it == 0) "None saved" else "$it saved" }, last = true) { signatures = true } }
                 Head("OPENING FILES")
                 GroupCard { SetRow(Icons.Outlined.Preview, "Quick Preview", if (QuickPreview.enabled(ctx)) "On" else "Off", last = true) { preview = true } }
                 Head("STORAGE")
@@ -172,17 +172,31 @@ private fun SwitchRow(icon: ImageVector, title: String, on: Boolean, last: Boole
 @Composable
 private fun SignaturesDialog(vm: EditorVM, onDismiss: () -> Unit) {
     var drawing by remember { mutableStateOf(false) }
-    if (drawing) {
-        SignatureDialog(onDismiss = { drawing = false }) { vm.saveSignature(it); drawing = false }
+    var drawingInitials by remember { mutableStateOf(false) }
+    if (drawing || drawingInitials) {
+        val ini = drawingInitials
+        SignatureDialog(onDismiss = { drawing = false; drawingInitials = false }, initials = ini) {
+            vm.saveSignature(it, ini); drawing = false; drawingInitials = false
+        }
         return
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Signatures") },
         text = {
-            val sig = vm.signature
-            if (sig == null) Text("No signature saved yet. Make one here or with the Sign tool in a PDF.")
-            else Box(Modifier.fillMaxWidth().height(110.dp).background(Color.White, Shape16).padding(16.dp)) { SignaturePreview(sig) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val sig = vm.signature
+                if (sig == null) Text("No signature saved yet. Make one here or with the Sign tool in a PDF.")
+                else Box(Modifier.fillMaxWidth().height(110.dp).background(Color.White, Shape16).padding(16.dp)) { SignaturePreview(sig) }
+                Text("Initials")
+                val ini = vm.initials
+                if (ini == null) Text("None saved.")
+                else Box(Modifier.fillMaxWidth().height(70.dp).background(Color.White, Shape16).padding(12.dp)) { SignaturePreview(ini) }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { drawingInitials = true }) { Text(if (ini == null) "Make initials" else "Replace initials") }
+                    if (ini != null) TextButton(onClick = { vm.deleteInitials() }) { Text("Delete initials") }
+                }
+            }
         },
         confirmButton = { TextButton(onClick = { drawing = true }) { Text(if (vm.signature == null) "Make one" else "Replace") } },
         dismissButton = {

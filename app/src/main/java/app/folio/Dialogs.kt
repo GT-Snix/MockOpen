@@ -104,7 +104,7 @@ fun TextDialog(
 
 /** Draw a signature once; it is stored on the phone and reused. */
 @Composable
-fun SignatureDialog(onDismiss: () -> Unit, onDone: (EditorVM.Signature) -> Unit) {
+fun SignatureDialog(onDismiss: () -> Unit, initials: Boolean = false, onDone: (EditorVM.Signature) -> Unit) {
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     val current = remember { mutableStateListOf<Offset>() }
     var typing by remember { mutableStateOf(false) }
@@ -114,7 +114,7 @@ fun SignatureDialog(onDismiss: () -> Unit, onDone: (EditorVM.Signature) -> Unit)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Your signature") },
+        title = { Text(if (initials) "Your initials" else "Your signature") },
         text = {
             Column {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp)) {
@@ -122,7 +122,7 @@ fun SignatureDialog(onDismiss: () -> Unit, onDone: (EditorVM.Signature) -> Unit)
                     Chip("Type", typing) { typing = true }
                 }
                 if (typing) {
-                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Your name") })
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(if (initials) "Your initials" else "Your name") })
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                         SignatureFont.entries.forEach { f -> Chip(f.label, f == font) { font = f } }
                     }
@@ -208,7 +208,7 @@ fun SignatureDialog(onDismiss: () -> Unit, onDone: (EditorVM.Signature) -> Unit)
 }
 
 @Composable
-private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
+fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(MaterialTheme.shapes.small)
             .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)

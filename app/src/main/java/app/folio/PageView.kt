@@ -44,9 +44,13 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-enum class Tool { Hand, Select, Pen, Highlight, Text, Box, Whiteout, Sign, Eraser }
+enum class Tool { Hand, Select, Pen, Highlight, Text, Box, Shapes, Whiteout, Sign, Marks, Eraser }
 
-data class ToolStyle(val color: Int, val width: Float)
+/**
+ * How the tool draws. [width] is the line width in points, the text size for Text, and the mark size for Marks.
+ * [kind] is the shape or mark the Shapes and Marks tools make.
+ */
+data class ToolStyle(val color: Int, val width: Float, val alpha: Float = 1f, val kind: ShapeKind? = null)
 
 /**
  * One page: the rendered bitmap, the user's annotations on top, and the touch handling for the
@@ -93,6 +97,8 @@ fun PageView(
     var movingId by remember { mutableStateOf<Long?>(null) }
     var moveDelta by remember { mutableStateOf<Pt?>(null) }
     val erased = remember { mutableStateListOf<Long>() }
+    var draftShape by remember { mutableStateOf<Shape?>(null) }
+    val polyDraft = remember(tool, style.kind) { mutableStateListOf<Pt>() }
 
     val cur by rememberUpdatedState(page)
     val curStyle by rememberUpdatedState(style)
@@ -152,7 +158,7 @@ fun PageView(
                     }
                 }
                 if (ok && draft.isNotEmpty()) {
-                    add(Ink(Ids.next(), listOf(draft.toList()), curStyle.color, curStyle.width, tool == Tool.Highlight))
+                    add(Ink(Ids.next(), listOf(draft.toList()), curStyle.color, curStyle.width, tool == Tool.Highlight, alpha = curStyle.alpha))
                 }
                 draft.clear()
             }
@@ -167,7 +173,45 @@ fun PageView(
                 draftRect = null
                 if (ok && r != null && (r.r - r.l) * cur.w > 3 && (r.b - r.t) * cur.h > 3) {
                     val white = tool == Tool.Whiteout
-                    add(Box(Ids.next(), r, if (white) 0xFFFFFFFF.toInt() else curStyle.color, curStyle.width, white))
+                    add(Box(Ids.next(), r, if (white) 0xFFFFFFFF.toInt() else curStyle.color, curStyle.width, white, if (white) 1f else curStyle.alpha))
+                }
+            }
+        }
+        Tool.Shapes, Tool.Marks -> {
+            val kind = style.kind ?: ShapeKind.Line
+            val markStroke = { s: ToolStyle -> if (tool == Tool.Marks) maxOf(1.2f, s.width * 0.1f) else s.width }
+            when {
+                kind == ShapeKind.Polygon -> Modifier.pointerInput(tool, dw, rot, kind) {
+                    detectTapGestures { o ->
+                        val p = norm(o)
+                        val first = polyDraft.firstOrNull()
+                        if (first != null && polyDraft.size >= 3 && hypot((p.x - first.x) * cur.w, (p.y - first.y) * cur.h) <= 16f) {
+                            add(Shape(Ids.next(), ShapeKind.Polygon, polyDraft.toList(), curStyle.color, curStyle.width, curStyle.alpha))
+                            polyDraft.clear()
+                        } else polyDraft.add(p)
+                    }
+                }
+                kind.byTap -> Modifier.pointerInput(tool, dw, rot, kind) {
+                    detectTapGestures { o ->
+                        val p = norm(o)
+                        val hx = curStyle.width / 2 / cur.w; val hy = curStyle.width / 2 / cur.h
+                        add(Shape(Ids.next(), kind, listOf(Pt(p.x - hx, p.y - hy), Pt(p.x + hx, p.y + hy)), curStyle.color, markStroke(curStyle), curStyle.alpha, cur.rot))
+                    }
+                }
+                else -> Modifier.pointerInput(tool, dw, rot, kind) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        val a = norm(down.position)
+                        val ok = track { c -> draftShape = Shape(0, kind, listOf(a, norm(c.position)), curStyle.color, markStroke(curStyle), curStyle.alpha, cur.rot) }
+                        val s = draftShape
+                        draftShape = null
+                        if (ok && s != null) {
+                            val dx = (s.pts[1].x - s.pts[0].x) * cur.w; val dy = (s.pts[1].y - s.pts[0].y) * cur.h
+                            val big = if (kind.isLine) hypot(dx, dy) > 4f else kotlin.math.abs(dx) > 4f && kotlin.math.abs(dy) > 4f
+                            if (big) add(s.copy(id = Ids.next()))
+                        }
+                    }
                 }
             }
         }
@@ -251,11 +295,20 @@ fun PageView(
                 drawAnnot(if (a.id == movingId && d != null) a.offset(d.x, d.y) else a, cw, ch, scale)
             }
             if (draft.isNotEmpty()) {
-                drawAnnot(Ink(0, listOf(draft.toList()), style.color, style.width, tool == Tool.Highlight), cw, ch, scale)
+                drawAnnot(Ink(0, listOf(draft.toList()), style.color, style.width, tool == Tool.Highlight, alpha = style.alpha), cw, ch, scale)
+            }
+            draftShape?.let { drawAnnot(it, cw, ch, scale) }
+            if (polyDraft.isNotEmpty()) {
+                val col = Color(style.color).copy(alpha = style.alpha)
+                val path = Path()
+                path.moveTo(polyDraft[0].x * cw, polyDraft[0].y * ch)
+                for (i in 1 until polyDraft.size) path.lineTo(polyDraft[i].x * cw, polyDraft[i].y * ch)
+                drawPath(path, col, style = Stroke(style.width * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                polyDraft.forEachIndexed { i, p -> drawCircle(if (i == 0) accent else col, (if (i == 0) 6 else 4).dp.toPx(), Offset(p.x * cw, p.y * ch)) }
             }
             draftRect?.let {
                 val white = tool == Tool.Whiteout
-                drawAnnot(Box(0, it, if (white) 0xFFFFFFFF.toInt() else style.color, style.width, white), cw, ch, scale)
+                drawAnnot(Box(0, it, if (white) 0xFFFFFFFF.toInt() else style.color, style.width, white, if (white) 1f else style.alpha), cw, ch, scale)
                 if (white) drawNRectOutline(it, cw, ch, Color(0xFF9E9E9E), 1.dp.toPx())
             }
             val sel = page.annots.firstOrNull { it.id == selectedId }
@@ -303,7 +356,7 @@ fun DrawScope.drawAnnot(a: Annot, cw: Float, ch: Float, scale: Float) {
             }
             drawPath(
                 path,
-                Color(a.color).copy(alpha = if (a.highlighter) 0.4f else 1f),
+                Color(a.color).copy(alpha = if (a.highlighter) 0.4f else a.alpha),
                 style = Stroke(a.width * scale, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 blendMode = if (a.highlighter) BlendMode.Multiply else BlendMode.SrcOver,
             )
@@ -311,8 +364,21 @@ fun DrawScope.drawAnnot(a: Annot, cw: Float, ch: Float, scale: Float) {
         is Box -> {
             val tl = Offset(a.rect.l * cw, a.rect.t * ch)
             val sz = Size((a.rect.r - a.rect.l) * cw, (a.rect.b - a.rect.t) * ch)
-            if (a.filled) drawRect(Color(a.color), tl, sz)
-            else drawRect(Color(a.color), tl, sz, style = Stroke(a.width * scale))
+            val col = Color(a.color).copy(alpha = a.alpha)
+            if (a.filled) drawRect(col, tl, sz)
+            else drawRect(col, tl, sz, style = Stroke(a.width * scale))
+        }
+        is Shape -> {
+            val col = Color(a.color).copy(alpha = a.alpha)
+            for (poly in ShapeGeometry.polys(a, cw / scale, ch / scale)) {
+                if (poly.pts.isEmpty()) continue
+                val path = Path()
+                path.moveTo(poly.pts[0].x * cw, poly.pts[0].y * ch)
+                for (i in 1 until poly.pts.size) path.lineTo(poly.pts[i].x * cw, poly.pts[i].y * ch)
+                if (poly.closed) path.close()
+                if (poly.fill) drawPath(path, col)
+                else drawPath(path, col, style = Stroke(a.width * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
         }
         is TextNote -> {
             val px = a.size * scale

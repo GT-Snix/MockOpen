@@ -5,8 +5,12 @@ A light, ad-free Android app for reading, marking up and making PDFs.
 ## Pages and marks
 
 **Mark**:
-Anything the user adds on top of a page: ink, a highlighter stroke, text, a box, a cover or a signature.
+Anything the user adds on top of a page: ink, a highlighter stroke, text, a box, a shape, a form mark, a cover, a signature or initials.
 _Avoid_: Annot, annotation (when meaning what the user drew), drawing
+
+**Shape**:
+A line, arrow, oval, cloud or polygon drawn on a page. Form marks (tick, cross, dot, rounded box) are shapes too, made with the Marks tool.
+_Avoid_: stamp (a stamp is a picture), figure
 
 **Annotation**:
 The form a **Mark** takes when it is stored inside a PDF file. Only used when talking about the file format.

@@ -48,6 +48,9 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     /** A Recent entry MockOpen can no longer read; the UI offers to pick the file again. */
     var lostRecent by mutableStateOf<Library.Recent?>(null)
     var signature by mutableStateOf(loadSignature()); private set
+
+    /** Initials, drawn or typed like the signature but kept apart from it. */
+    var initials by mutableStateOf(loadSignature("initials")); private set
     /** A file that needs a password: the UI asks for it, then calls [unlock]. */
     var askPassword by mutableStateOf<PasswordAsk?>(null); private set
 
@@ -109,6 +112,8 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     fun clearRecents() { library.recents.toList().forEach { library.forget(it) } }
 
     fun deleteSignature() { signature = null; prefs.edit().remove("signature").apply() }
+
+    fun deleteInitials() { initials = null; prefs.edit().remove("initials").apply() }
 
     /** A home-screen shortcut asked Home to start a picker. Home clears it once it has. */
     enum class HomeAction { Open, Images }
@@ -726,8 +731,8 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     /** Signature strokes normalised to their own box; aspect = height / width. [fill]: a typed one, outlines to fill. */
     data class Signature(val strokes: List<List<Pt>>, val aspect: Float, val fill: Boolean = false)
 
-    private fun loadSignature(): Signature? = runCatching {
-        val o = JSONObject(prefs.getString("signature", null) ?: return null)
+    private fun loadSignature(key: String = "signature"): Signature? = runCatching {
+        val o = JSONObject(prefs.getString(key, null) ?: return null)
         val s = o.getJSONArray("s")
         Signature((0 until s.length()).map { i ->
             val a = s.getJSONArray(i)
@@ -735,11 +740,12 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         }, o.getDouble("a").toFloat(), o.optBoolean("f", false))
     }.getOrNull()
 
-    fun saveSignature(sig: Signature) {
+    /** Saves [sig] as the signature, or as the initials when [initials]; each is kept separately. */
+    fun saveSignature(sig: Signature, initials: Boolean = false) {
         val s = JSONArray()
         sig.strokes.forEach { st -> s.put(JSONArray().apply { st.forEach { put(it.x.toDouble()); put(it.y.toDouble()) } }) }
-        prefs.edit().putString("signature", JSONObject().put("s", s).put("a", sig.aspect.toDouble()).put("f", sig.fill).toString()).apply()
-        signature = sig
+        prefs.edit().putString(if (initials) "initials" else "signature", JSONObject().put("s", s).put("a", sig.aspect.toDouble()).put("f", sig.fill).toString()).apply()
+        if (initials) this.initials = sig else signature = sig
     }
 
     override fun onCleared() {

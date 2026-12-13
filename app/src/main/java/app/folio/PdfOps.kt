@@ -136,6 +136,11 @@ object PdfOps {
             for (a in annots) {
                 cs.saveGraphicsState()
                 val c = rgb(a.color)
+                val alpha = when (a) { is Ink -> if (a.highlighter) 1f else a.alpha; is Box -> a.alpha; is Shape -> a.alpha; else -> 1f }
+                if (alpha < 1f) cs.setGraphicsStateParameters(PDExtendedGraphicsState().apply {
+                    strokingAlphaConstant = alpha
+                    nonStrokingAlphaConstant = alpha
+                })
                 when (a) {
                     is Ink -> if (a.fill) {
                         cs.setNonStrokingColor(c[0], c[1], c[2])
@@ -184,6 +189,21 @@ object PdfOps {
                             cs.setLineWidth(a.width)
                             cs.addRect(rx, ry, rw, rh)
                             cs.stroke()
+                        }
+                    }
+                    is Shape -> {
+                        cs.setStrokingColor(c[0], c[1], c[2])
+                        cs.setNonStrokingColor(c[0], c[1], c[2])
+                        cs.setLineWidth(a.width)
+                        cs.setLineCapStyle(1)
+                        cs.setLineJoinStyle(1)
+                        for (poly in ShapeGeometry.polys(a, dispW, dispH)) {
+                            if (poly.pts.isEmpty()) continue
+                            val p0 = map(poly.pts[0].x, poly.pts[0].y)
+                            cs.moveTo(p0[0], p0[1])
+                            for (i in 1 until poly.pts.size) map(poly.pts[i].x, poly.pts[i].y).let { cs.lineTo(it[0], it[1]) }
+                            if (poly.closed) cs.closePath()
+                            if (poly.fill) cs.fill() else cs.stroke()
                         }
                     }
                     is TextNote -> if (font != null) {

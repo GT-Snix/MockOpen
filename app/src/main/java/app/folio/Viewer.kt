@@ -63,6 +63,8 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Gesture
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HighlightAlt
 import androidx.compose.material.icons.outlined.Image
@@ -144,8 +146,10 @@ private val TOOLS = listOf(
     ToolInfo(Tool.Highlight, "Highlight", Icons.Outlined.BorderColor),
     ToolInfo(Tool.Text, "Text", Icons.Outlined.TextFields),
     ToolInfo(Tool.Box, "Box", Icons.Outlined.CropSquare),
+    ToolInfo(Tool.Shapes, "Shapes", Icons.Outlined.Category),
     ToolInfo(Tool.Whiteout, "Cover", Icons.Filled.Rectangle),
     ToolInfo(Tool.Sign, "Sign", Icons.Outlined.Gesture),
+    ToolInfo(Tool.Marks, "Marks", Icons.Outlined.Done),
     ToolInfo(Tool.Eraser, "Erase", Icons.Outlined.DeleteSweep),
 )
 
@@ -155,7 +159,12 @@ private val WIDTHS = mapOf(
     Tool.Pen to listOf(0.8f, 1.6f, 3f),
     Tool.Highlight to listOf(8f, 13f, 20f),
     Tool.Box to listOf(0.8f, 1.6f, 3f),
+    Tool.Shapes to listOf(0.8f, 1.6f, 3f),
+    Tool.Marks to listOf(10f, 14f, 20f),
 )
+
+/** Opacity choices for the tools that can be see-through. */
+private val ALPHAS = listOf(1f, 0.6f, 0.3f)
 
 private data class TextEdit(val pageKey: Long, val at: Pt, val existing: TextNote?)
 
@@ -174,6 +183,8 @@ fun Viewer(vm: EditorVM) {
             Tool.Highlight to ToolStyle(HL_COLORS[0], 13f),
             Tool.Text to ToolStyle(INK_COLORS[0], 14f),
             Tool.Box to ToolStyle(INK_COLORS[2], 1.6f),
+            Tool.Shapes to ToolStyle(INK_COLORS[2], 1.6f, kind = ShapeKind.Arrow),
+            Tool.Marks to ToolStyle(INK_COLORS[1], 14f, kind = ShapeKind.Tick),
             Tool.Sign to ToolStyle(INK_COLORS[0], 1.4f),
         )
     }
@@ -196,6 +207,7 @@ fun Viewer(vm: EditorVM) {
     var selected by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var textEdit by remember { mutableStateOf<TextEdit?>(null) }
     var signPad by remember { mutableStateOf(false) }
+    var signInitials by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -371,17 +383,21 @@ fun Viewer(vm: EditorVM) {
                         onStyle = { styles[tool] = it },
                     )
                     tool == Tool.Sign -> Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        Chip("Signature", !signInitials) { signInitials = false }
+                        Chip("Initials", signInitials) { signInitials = true }
+                        val have = if (signInitials) vm.initials else vm.signature
                         Text(
-                            if (vm.signature == null) "No signature yet" else "Tap the page to place your signature",
-                            Modifier.weight(1f),
+                            if (have == null) "" else "Tap the page",
+                            Modifier.weight(1f).padding(start = 6.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         TextButton(onClick = { signPad = true }) {
-                            Text(if (vm.signature == null) "Draw signature" else "Redraw")
+                            Text(if (have != null) "Redo" else if (signInitials) "Draw initials" else "Draw signature")
                         }
                     }
                     tool == Tool.Whiteout -> Hint("Drag over anything to cover it with white. Add text on top to replace it.")
@@ -455,9 +471,9 @@ fun Viewer(vm: EditorVM) {
                                 when (tool) {
                                     Tool.Text -> textEdit = TextEdit(p.key, existing?.let { (it as TextNote).at } ?: pt, existing as? TextNote)
                                     Tool.Sign -> {
-                                        val sig = vm.signature
+                                        val sig = if (signInitials) vm.initials else vm.signature
                                         if (sig == null) signPad = true
-                                        else vm.addAnnot(p.key, placeSignature(sig, pt, p, styles.getValue(Tool.Sign)))
+                                        else vm.addAnnot(p.key, placeSignature(sig, pt, p, styles.getValue(Tool.Sign), if (signInitials) 0.12f else 0.32f))
                                     }
                                     else -> {}
                                 }
@@ -506,9 +522,11 @@ fun Viewer(vm: EditorVM) {
     }
 
     if (signPad) {
+        val ini = signInitials
         SignatureDialog(
             onDismiss = { signPad = false },
-            onDone = { vm.saveSignature(it); signPad = false; tool = Tool.Sign },
+            initials = ini,
+            onDone = { vm.saveSignature(it, ini); signPad = false; tool = Tool.Sign },
         )
     }
 
@@ -559,9 +577,10 @@ fun Viewer(vm: EditorVM) {
 }
 
 /** Places the signature centred on [at], upright as the page is currently shown. */
-private fun placeSignature(sig: EditorVM.Signature, at: Pt, page: PageRef, style: ToolStyle): Ink {
+private fun placeSignature(sig: EditorVM.Signature, at: Pt, page: PageRef, style: ToolStyle, share: Float = 0.32f): Ink {
     val shownW = PageFrame(page.w.toDouble(), page.h.toDouble(), applied = page.rot).shownWidth.toFloat()
-    val sw = shownW * 0.32f
+    // [share] of the page's width, but never taller than a fifth of it for very upright signatures
+    val sw = minOf(shownW * share, shownW * 0.2f / sig.aspect.coerceAtLeast(0.01f))
     val sh = sw * sig.aspect
     return Ink(
         Ids.next(),
@@ -638,6 +657,23 @@ fun ColorDot(color: Int, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun StyleBar(tool: Tool, style: ToolStyle, onStyle: (ToolStyle) -> Unit) {
     val colors = if (tool == Tool.Highlight) HL_COLORS else INK_COLORS
+    val kinds = when (tool) { Tool.Shapes -> ShapeKind.SHAPES; Tool.Marks -> ShapeKind.MARKS; else -> null }
+    val seeThrough = tool == Tool.Pen || tool == Tool.Box || tool == Tool.Shapes
+    if (kinds != null || seeThrough) Row(
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        kinds?.forEach { k -> Chip(k.label, k == style.kind) { onStyle(style.copy(kind = k)) } }
+        if (seeThrough) {
+            if (kinds != null) Spacer(Modifier.weight(1f))
+            // One chip that steps through the opacities, so it fits beside the shape names.
+            Chip("Opacity ${(style.alpha * 100).toInt()}%", style.alpha < 1f) {
+                onStyle(style.copy(alpha = ALPHAS[(ALPHAS.indexOf(style.alpha) + 1) % ALPHAS.size]))
+            }
+        }
+    }
+    if (tool == Tool.Shapes && style.kind == ShapeKind.Polygon) Hint("Tap each corner, then the first one again to close it.")
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
