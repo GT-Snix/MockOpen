@@ -34,6 +34,94 @@ import kotlin.math.roundToInt
 
 /** Forms, passwords, compression and file info: the v0.4 work done with pdfbox. */
 object PdfExtras {
+    /**
+     * A copy of [src] with new form fields where Find fields found blanks: [found] is, by page index, each
+     * blank's place in mark space and kind. Fields already in the file stay. Returns how many were added.
+     */
+    fun addFields(src: File, found: Map<Int, List<FieldFinder.Found>>, out: File): Int = load(src).use { doc ->
+        val cat = doc.documentCatalog
+        val form = cat.acroForm ?: PDAcroForm(doc).also { cat.acroForm = it }
+        val dr = form.defaultResources ?: PDResources().also { form.defaultResources = it }
+        val helv = COSName.getPDFName("Helv")
+        if (dr.getFont(helv) == null) dr.put(helv, com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
+        if (form.defaultAppearance.isNullOrBlank()) form.defaultAppearance = "/Helv 0 Tf 0 g"
+        val taken = form.fieldTree.mapNotNull { it.fullyQualifiedName }.toHashSet()
+        val counts = HashMap<String, Int>()
+        fun name(prefix: String): String {
+            var n: String
+            do { val k = (counts[prefix] ?: 0) + 1; counts[prefix] = k; n = "$prefix $k" } while (n in taken)
+            taken += n; return n
+        }
+        // A field is named after its label on the page; a second "Name" becomes "Name 2". Dots would make
+        // the name a path in the form's tree, so they are left out.
+        fun named(label: String?, prefix: String): String {
+            val base = label?.replace('.', ' ')?.trim()?.takeIf { it.isNotEmpty() } ?: return name(prefix)
+            var n = base; var i = 1
+            while (n in taken) n = "$base ${++i}"
+            taken += n; return n
+        }
+        var added = 0
+        for ((i, list) in found) {
+            val page = doc.getPage(i)
+            val cb = page.cropBox
+            val frame = PageFrame.forUserBox(cb.width.toDouble(), cb.height.toDouble(), PageFrame.normalize(page.rotation))
+            val origin = XY(cb.lowerLeftX.toDouble(), cb.lowerLeftY.toDouble())
+            val annots = page.annotations.toMutableList()
+            for (f in list) {
+                val a = frame.markToUser(f.rect.l.toDouble(), f.rect.t.toDouble(), origin)
+                val b = frame.markToUser(f.rect.r.toDouble(), f.rect.b.toDouble(), origin)
+                val rect = com.tom_roush.pdfbox.pdmodel.common.PDRectangle(
+                    minOf(a.x, b.x).toFloat(), minOf(a.y, b.y).toFloat(), kotlin.math.abs(a.x - b.x).toFloat(), kotlin.math.abs(a.y - b.y).toFloat(),
+                )
+                val field: PDTerminalField = when (f.kind) {
+                    FieldFinder.Kind.Text -> PDTextField(form).apply {
+                        partialName = named(f.label, "Field")
+                        defaultAppearance = "/Helv 0 Tf 0 g"
+                    }
+                    FieldFinder.Kind.Check -> PDCheckBox(form).apply { partialName = named(f.label, "Box") }
+                }
+                val w = field.widgets[0]
+                w.rectangle = rect
+                w.page = page
+                w.isPrinted = true
+                if (field is PDCheckBox) {
+                    w.appearance = checkAppearance(doc, rect.width, rect.height)
+                    w.cosObject.setName(COSName.AS, "Off")
+                    field.cosObject.setName(COSName.V, "Off")
+                }
+                annots += w
+                form.fields.add(field)
+                added++
+            }
+            page.annotations = annots
+        }
+        doc.save(out)
+        added
+    }
+
+    /** On and off looks for a found check box: a tick when on, nothing when off (the page has the square). */
+    private fun checkAppearance(doc: PDDocument, w: Float, h: Float): com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary {
+        fun stream(tick: Boolean) = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream(doc).also { s ->
+            s.bBox = com.tom_roush.pdfbox.pdmodel.common.PDRectangle(w, h)
+            s.resources = PDResources()
+            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, s).use { cs ->
+                if (tick) {
+                    cs.setStrokingColor(0f, 0f, 0f)
+                    cs.setLineWidth(minOf(w, h) * 0.12f)
+                    cs.setLineCapStyle(1); cs.setLineJoinStyle(1)
+                    cs.moveTo(w * 0.2f, h * 0.5f); cs.lineTo(w * 0.42f, h * 0.25f); cs.lineTo(w * 0.8f, h * 0.78f)
+                    cs.stroke()
+                }
+            }
+        }
+        val states = COSDictionary().apply {
+            setItem(COSName.getPDFName("Yes"), stream(true))
+            setItem(COSName.Off, stream(false))
+        }
+        return com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary().apply {
+            cosObject.setItem(COSName.N, states)
+        }
+    }
     private fun load(f: File, password: String = ""): PDDocument =
         PDDocument.load(f, password, MemoryUsageSetting.setupMixed(64L shl 20))
 

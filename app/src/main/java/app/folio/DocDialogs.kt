@@ -1,5 +1,7 @@
 package app.folio
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -104,7 +106,7 @@ fun PasswordDialog(has: Boolean, onSet: (String) -> Unit, onRemove: () -> Unit, 
 
 /** Types into a text field of a form. */
 @Composable
-fun FieldTextDialog(f: FieldView, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+fun FieldTextDialog(f: FieldView, onDone: (String) -> Unit, onDismiss: () -> Unit, suggest: (String) -> List<String> = { emptyList() }) {
     var text by remember { mutableStateOf(f.value) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -112,14 +114,22 @@ fun FieldTextDialog(f: FieldView, onDone: (String) -> Unit, onDismiss: () -> Uni
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(f.spec.label) },
-        text = {
+        text = { Column {
             OutlinedTextField(
                 text, { if (max < 0 || it.length <= max) text = it },
                 Modifier.fillMaxWidth().then(if (f.spec.multiline) Modifier.heightIn(min = 120.dp) else Modifier).focusRequester(focus),
                 singleLine = !f.spec.multiline,
                 supportingText = { if (max >= 0) Text("${text.length} / $max") },
             )
-        },
+            // Answers typed into fields like this one before.
+            val offers = remember(text) { if (f.spec.multiline) emptyList() else suggest(text) }
+            if (offers.isNotEmpty()) Row(
+                Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                offers.forEach { o -> SuggestionChip(onClick = { onDone(o) }, label = { Text(o, maxLines = 1) }) }
+            }
+        } },
         confirmButton = { TextButton(onClick = { onDone(text) }) { Text("Done") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

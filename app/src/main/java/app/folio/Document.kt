@@ -365,6 +365,32 @@ class Document private constructor(
         return n
     }
 
+    /**
+     * Adds form fields where Find fields found blanks ([found]: page key to blanks in mark space). Each file
+     * with new fields is copied whole with them added, and its pages and field values move to the copy in one
+     * undo step. Returns how many fields were added.
+     */
+    suspend fun addFields(found: Map<Long, List<FieldFinder.Found>>): Int {
+        val bySource = HashMap<Int, HashMap<Int, List<FieldFinder.Found>>>()
+        for (p in pages) found[p.key]?.takeIf { it.isNotEmpty() }?.let { bySource.getOrPut(p.sourceId) { HashMap() }.putIfAbsent(p.index, it) }
+        if (bySource.isEmpty()) return 0
+        var n = 0
+        val moved = HashMap<Int, PageSource>()
+        for ((id, byIndex) in bySource) {
+            val old = sources[id] ?: continue
+            moved[id] = addSource(name) { f -> n += PdfExtras.addFields(old.file, byIndex, f) }
+        }
+        synchronized(annotsRead) { annotsRead += moved.values.map { it.id } }
+        // The copy keeps every annotation where it was and adds the fields after them.
+        val carried = HashMap<Pair<Int, Int>, List<Annot>>()
+        for ((oldId, ns) in moved) for (i in ns.sizes.indices) imported[oldId to i]?.let { carried[ns.id to i] = it }
+        if (carried.isNotEmpty()) imported = imported + carried
+        val newPages = pages.map { p -> moved[p.sourceId]?.let { p.copy(sourceId = it.id) } ?: p }
+        val newValues = values.mapKeys { (ref, _) -> moved[ref.sourceId]?.let { ref.copy(sourceId = it.id) } ?: ref }
+        change { pages = newPages; values = newValues }
+        return n
+    }
+
     // ---------- inserting ----------
 
     /** Inserts all pages of a new source at [at]: [fill] writes that PDF into the file it is given. Returns how many. */

@@ -155,6 +155,8 @@ fun SignatureDialog(onDismiss: () -> Unit, initials: Boolean = false, onDone: (E
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     val current = remember { mutableStateListOf<Offset>() }
     var typing by remember { mutableStateOf(false) }
+    var fromPhoto by remember { mutableStateOf(false) }
+    var photoSig by remember { mutableStateOf<EditorVM.Signature?>(null) }
     var name by remember { mutableStateOf("") }
     var font by remember { mutableStateOf(SignatureFont.Script) }
     val typed = remember(name, font) { TypedSignature.make(name, font) }
@@ -165,10 +167,13 @@ fun SignatureDialog(onDismiss: () -> Unit, initials: Boolean = false, onDone: (E
         text = {
             Column {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                    Chip("Draw", !typing) { typing = false }
-                    Chip("Type", typing) { typing = true }
+                    Chip("Draw", !typing && !fromPhoto) { typing = false; fromPhoto = false }
+                    Chip("Type", typing) { typing = true; fromPhoto = false }
+                    Chip("Photo", fromPhoto) { fromPhoto = true; typing = false }
                 }
-                if (typing) {
+                if (fromPhoto) {
+                    SignaturePhotoPanel { photoSig = it }
+                } else if (typing) {
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(if (initials) "Your initials" else "Your name") })
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                         SignatureFont.entries.forEach { f -> Chip(f.label, f == font) { font = f } }
@@ -225,7 +230,7 @@ fun SignatureDialog(onDismiss: () -> Unit, initials: Boolean = false, onDone: (E
                         drawPath(path, Color(0xFF1B1B1B), style = Stroke(5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                 }
-                if (!typing) {
+                if (!typing && !fromPhoto) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "Sign with your finger. It's saved only on this phone.",
@@ -236,7 +241,8 @@ fun SignatureDialog(onDismiss: () -> Unit, initials: Boolean = false, onDone: (E
             }
         },
         confirmButton = {
-            if (typing) TextButton(enabled = typed != null, onClick = { typed?.let(onDone) }) { Text("Use") }
+            if (fromPhoto) TextButton(enabled = photoSig != null, onClick = { photoSig?.let(onDone) }) { Text("Use") }
+            else if (typing) TextButton(enabled = typed != null, onClick = { typed?.let(onDone) }) { Text("Use") }
             else TextButton(enabled = strokes.isNotEmpty(), onClick = {
                 val all = strokes.flatten()
                 val l = all.minOf { it.x }; val t = all.minOf { it.y }
@@ -247,7 +253,7 @@ fun SignatureDialog(onDismiss: () -> Unit, initials: Boolean = false, onDone: (E
         },
         dismissButton = {
             Row {
-                if (!typing) TextButton(onClick = { strokes.clear() }) { Text("Clear") }
+                if (!typing && !fromPhoto) TextButton(onClick = { strokes.clear() }) { Text("Clear") }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },

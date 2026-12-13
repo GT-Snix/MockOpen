@@ -59,6 +59,14 @@ _Avoid_: file (when meaning what is open), editor
 A part of a PDF the file itself marks as fillable: a text box, a check box, a radio button or a list. Its value is stored in the file, unlike a **Mark**.
 _Avoid_: input, widget (a widget is one place a field shows on a page)
 
+**Find form fields**:
+Turning a flat form's blanks (lines, empty boxes, small squares) into **Form fields**, found in the page's picture and named after the words beside them.
+_Avoid_: detect, auto-form, OCR (no text is read from pictures)
+
+**Form answers**:
+What the user has typed into text **Form fields**, remembered on the phone and offered again in fields with the same name.
+_Avoid_: autofill (that is Android's own service), history
+
 **Library**:
 Everything MockOpen knows about where files are and how to reach them again: **Recent**, the **Copies**, and access to the files the user opened or saved.
 _Avoid_: storage, file manager, Folio files

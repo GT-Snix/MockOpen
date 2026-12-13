@@ -31,6 +31,8 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
@@ -91,7 +93,9 @@ fun SettingsScreen(vm: EditorVM, onBack: () -> Unit) {
                 Head("SIGNATURES")
                 GroupCard {
                     SetRow(Icons.Outlined.Draw, "Manage signatures", listOfNotNull(vm.signature, vm.initials).size.let { if (it == 0) "None saved" else "$it saved" }) { signatures = true }
-                    SetRow(Icons.Outlined.Person, "Your name on comments", vm.commentName.ifBlank { "Not set" }, last = true) { naming = true }
+                    SetRow(Icons.Outlined.Person, "Your name on comments", vm.commentName.ifBlank { "Not set" }) { naming = true }
+                    SwitchRow(Icons.Outlined.History, "Suggest form answers", vm.rememberForms) { vm.changeRememberForms(it) }
+                    SetRow(Icons.Outlined.DeleteSweep, "Forget form answers", "What you typed into forms, kept on this phone", chevron = false, last = true) { vm.forgetForms() }
                 }
                 Head("OPENING FILES")
                 GroupCard { SetRow(Icons.Outlined.Preview, "Quick Preview", if (QuickPreview.enabled(ctx)) "On" else "Off", last = true) { preview = true } }

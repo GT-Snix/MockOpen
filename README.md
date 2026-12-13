@@ -45,6 +45,7 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
 - Shapes: lines, arrows, ovals, clouds and polygons (tap each corner). Pen, boxes and shapes can be see-through, at 60% or 30%
 - Marks for filling in paper forms that have no fields: tap to place a tick, cross or dot in one of three sizes, or drag a rounded box around an answer
 - Draw your signature once and stamp it anywhere, or type your name in a script, classic or plain style. Typed signatures are saved as letter shapes, so they look the same in every PDF app
+- Or sign a sheet of paper and take a photo of it (or choose one): MockOpen evens out the shadows, frames the ink, and traces it into a clean signature. A Faint pen / Dark pen only choice decides how light a stroke still counts
 - Initials too, kept separately from the signature and placed smaller
 - Select a mark to move, edit or delete it, with undo and redo for everything
 - Comments: tap the page with Comment to leave a note, answer someone else's, or record a voice comment. Menu, Comments lists them all. They are saved as real PDF comments, so Acrobat, Preview and other apps list them and can answer them. Your name on comments is set in Settings
@@ -58,6 +59,8 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
 - Turn a set of photos into a PDF
 - Save over the original, save as a new file, share, or print
 - Fill in PDF forms: text fields, check boxes, radio buttons and lists. Tap a field with the View tool. Saving keeps the form fillable, or flattens it into the page if you ask
+- Find form fields (in the menu) turns a flat form's blanks into real fields: lines to write on, empty boxes, and small squares to tick. Each is named after the words next to it ("Name", "Date of birth"), and Undo takes them all away
+- Remembers what you type into forms and offers it again in fields like it, so your name, email and address are a tap away. It stays on the phone, and Settings can turn it off or forget it all
 - Opens password-protected PDFs, and adds, changes or removes a password (AES-256) when you save
 - Makes a smaller copy for upload limits: pick a level or a size in KB, optionally with grey pictures
 - Saves every page as a JPEG into a folder you pick
@@ -111,5 +114,8 @@ Folio stay in Documents/Folio, and the app still lists and reuses them.
 - "Make a smaller copy" only shrinks pictures and scans. A PDF that is mostly text stays about the same size, and MockOpen says so.
 - Forms are read in the background after a file opens. On Android 15 and newer, files without a form are skipped. On older versions every file is read once, which briefly uses more memory on very large PDFs.
 - Signature fields and form buttons that run scripts are shown but can't be used.
+- Find form fields looks at the page's picture, not its meaning. It finds underlines (drawn or typed as ____), empty boxes and small squares; it misses blanks made of dots or spaces, and it can take a table's empty cells or a decorative box for fields. Pages that already have fields are left alone. It writes a copy of the file with the fields added, so a signed PDF loses its signature.
+- A signature from a photo works best with a dark pen on plain paper. Lined or squared paper, a pen close to the paper's colour, or a photo taken at a steep angle leaves lines or gaps you'd need to frame out.
+- Form suggestions match fields by name, so a field called "Text1" learns from other fields called "Text1". Long answers and answers with more than one line aren't remembered.
 - Search only finds text that's actually in the PDF. Scanned pages have none until there's OCR.
 - You can't select and copy text by dragging yet. "Copy text of this page" in the menu copies the whole page.

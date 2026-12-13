@@ -68,6 +68,7 @@ import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FormatUnderlined
 import androidx.compose.runtime.produceState
 import androidx.compose.material.icons.outlined.GridView
@@ -336,6 +337,7 @@ fun Viewer(vm: EditorVM) {
                                 MenuRow("Organize pages", Icons.Outlined.GridView) { menu = false; vm.organizing = true }
                                 MenuRow("Crop pages", Icons.Outlined.Crop) { menu = false; cropPage = vm.pages.getOrNull(currentPage) }
                                 MenuRow("Comments", Icons.Outlined.Forum) { menu = false; commentsList = true }
+                                MenuRow("Find form fields", Icons.Outlined.EditNote) { menu = false; vm.findFields() }
                                 MenuRow("Insert PDF after this page", Icons.Outlined.PictureAsPdf) {
                                     menu = false; insertPdf.launch(arrayOf("application/pdf"))
                                 }
@@ -597,7 +599,7 @@ fun Viewer(vm: EditorVM) {
         if (f.spec.kind == FieldKind.Choice) {
             FieldChoiceDialog(f, onPick = { vm.setField(f.ref, it); fieldEdit = null }, onDismiss = { fieldEdit = null })
         } else {
-            FieldTextDialog(f, onDone = { vm.setField(f.ref, it); fieldEdit = null }, onDismiss = { fieldEdit = null })
+            FieldTextDialog(f, onDone = { vm.setField(f.ref, it); fieldEdit = null }, onDismiss = { fieldEdit = null }, suggest = { vm.formSuggestions(f, it) })
         }
     }
 

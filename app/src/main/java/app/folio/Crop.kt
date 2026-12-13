@@ -108,64 +108,7 @@ fun CropDialog(vm: EditorVM, page: PageRef, onDismiss: () -> Unit) {
                 "Drag the corners or the frame, or let Trim margins find the printed part.",
                 color = Palette.Subtle, fontSize = 14.sp,
             )
-            // Kept clear of the screen edges, where a swipe is the system back gesture.
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-                val aspect = page.w / page.h
-                val boxW = if (maxWidth / maxHeight > aspect) maxHeight * aspect else maxWidth
-                val boxH = boxW / aspect
-                val grab = with(LocalDensity.current) { 36.dp.toPx() }
-                Box(Modifier.size(boxW, boxH)) {
-                    Canvas(
-                        Modifier.fillMaxSize().systemGestureExclusion().pointerInput(Unit) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                val w = size.width.toFloat(); val h = size.height.toFloat()
-                                val r0 = rect
-                                val corners = listOf(Pt(r0.l, r0.t), Pt(r0.r, r0.t), Pt(r0.l, r0.b), Pt(r0.r, r0.b))
-                                val near = corners.indices.minBy { hypot(corners[it].x * w - down.position.x, corners[it].y * h - down.position.y) }
-                                val onCorner = hypot(corners[near].x * w - down.position.x, corners[near].y * h - down.position.y) <= grab
-                                val inside = r0.contains(Pt(down.position.x / w, down.position.y / h))
-                                if (!onCorner && !inside) return@awaitEachGesture
-                                down.consume()
-                                val minW = 0.05f
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val c = ev.changes.firstOrNull() ?: break
-                                    if (!c.pressed) break
-                                    if (c.positionChange() == Offset.Zero) continue
-                                    c.consume()
-                                    val dx = (c.position.x - down.position.x) / w
-                                    val dy = (c.position.y - down.position.y) / h
-                                    rect = if (onCorner) {
-                                        var (l, t, r, b) = listOf(r0.l, r0.t, r0.r, r0.b)
-                                        if (near == 0 || near == 2) l = (r0.l + dx).coerceIn(0f, r0.r - minW) else r = (r0.r + dx).coerceIn(r0.l + minW, 1f)
-                                        if (near == 0 || near == 1) t = (r0.t + dy).coerceIn(0f, r0.b - minW) else b = (r0.b + dy).coerceIn(r0.t + minW, 1f)
-                                        NRect(l, t, r, b)
-                                    } else {
-                                        val mx = dx.coerceIn(-r0.l, 1f - r0.r); val my = dy.coerceIn(-r0.t, 1f - r0.b)
-                                        NRect(r0.l + mx, r0.t + my, r0.r + mx, r0.b + my)
-                                    }
-                                    auto = false
-                                }
-                            }
-                        },
-                    ) {
-                        drawRect(Color.White)
-                        bmp?.let {
-                            drawImage(
-                                it.asImageBitmap(), srcOffset = IntOffset.Zero, srcSize = IntSize(it.width, it.height),
-                                dstOffset = IntOffset.Zero, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                            )
-                        }
-                        val l = rect.l * size.width; val t = rect.t * size.height
-                        val r = rect.r * size.width; val b = rect.b * size.height
-                        val dim = Color(0xAA000000)
-                        clipRect(l, t, r, b, ClipOp.Difference) { drawRect(dim) }
-                        drawRect(Palette.Lime, Offset(l, t), Size(r - l, b - t), style = Stroke(2.dp.toPx()))
-                        for (p in listOf(Offset(l, t), Offset(r, t), Offset(l, b), Offset(r, b))) drawCircle(Palette.Lime, 8.dp.toPx(), p)
-                    }
-                }
-            }
+            FrameEditor(bmp, page.w / page.h, rect, Modifier.weight(1f).fillMaxWidth()) { rect = it; auto = false }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Chip("This page", !all) { all = false }
                 if (count > 1) Chip("All $count pages", all) { all = true }
@@ -187,4 +130,69 @@ fun CropDialog(vm: EditorVM, page: PageRef, onDismiss: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * A picture with a frame over it to drag by its corners or its middle. [rect] is the frame in 0..1 of the
+ * picture; [aspect] is the picture's width over its height.
+ */
+@Composable
+fun FrameEditor(bmp: Bitmap?, aspect: Float, rect: NRect, modifier: Modifier = Modifier, onRect: (NRect) -> Unit) {
+    val cur by androidx.compose.runtime.rememberUpdatedState(rect)
+    // Kept clear of the screen edges, where a swipe is the system back gesture.
+            BoxWithConstraints(modifier.padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                val boxW = if (maxWidth / maxHeight > aspect) maxHeight * aspect else maxWidth
+                val boxH = boxW / aspect
+                val grab = with(LocalDensity.current) { 36.dp.toPx() }
+                Box(Modifier.size(boxW, boxH)) {
+                    Canvas(
+                        Modifier.fillMaxSize().systemGestureExclusion().pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                val w = size.width.toFloat(); val h = size.height.toFloat()
+                                val r0 = cur
+                                val corners = listOf(Pt(r0.l, r0.t), Pt(r0.r, r0.t), Pt(r0.l, r0.b), Pt(r0.r, r0.b))
+                                val near = corners.indices.minBy { hypot(corners[it].x * w - down.position.x, corners[it].y * h - down.position.y) }
+                                val onCorner = hypot(corners[near].x * w - down.position.x, corners[near].y * h - down.position.y) <= grab
+                                val inside = r0.contains(Pt(down.position.x / w, down.position.y / h))
+                                if (!onCorner && !inside) return@awaitEachGesture
+                                down.consume()
+                                val minW = 0.05f
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val c = ev.changes.firstOrNull() ?: break
+                                    if (!c.pressed) break
+                                    if (c.positionChange() == Offset.Zero) continue
+                                    c.consume()
+                                    val dx = (c.position.x - down.position.x) / w
+                                    val dy = (c.position.y - down.position.y) / h
+                                    onRect(if (onCorner) {
+                                        var (l, t, r, b) = listOf(r0.l, r0.t, r0.r, r0.b)
+                                        if (near == 0 || near == 2) l = (r0.l + dx).coerceIn(0f, r0.r - minW) else r = (r0.r + dx).coerceIn(r0.l + minW, 1f)
+                                        if (near == 0 || near == 1) t = (r0.t + dy).coerceIn(0f, r0.b - minW) else b = (r0.b + dy).coerceIn(r0.t + minW, 1f)
+                                        NRect(l, t, r, b)
+                                    } else {
+                                        val mx = dx.coerceIn(-r0.l, 1f - r0.r); val my = dy.coerceIn(-r0.t, 1f - r0.b)
+                                        NRect(r0.l + mx, r0.t + my, r0.r + mx, r0.b + my)
+                                    })
+                                }
+                            }
+                        },
+                    ) {
+                        drawRect(Color.White)
+                        bmp?.let {
+                            drawImage(
+                                it.asImageBitmap(), srcOffset = IntOffset.Zero, srcSize = IntSize(it.width, it.height),
+                                dstOffset = IntOffset.Zero, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                            )
+                        }
+                        val l = rect.l * size.width; val t = rect.t * size.height
+                        val r = rect.r * size.width; val b = rect.b * size.height
+                        val dim = Color(0xAA000000)
+                        clipRect(l, t, r, b, ClipOp.Difference) { drawRect(dim) }
+                        drawRect(Palette.Lime, Offset(l, t), Size(r - l, b - t), style = Stroke(2.dp.toPx()))
+                        for (p in listOf(Offset(l, t), Offset(r, t), Offset(l, b), Offset(r, b))) drawCircle(Palette.Lime, 8.dp.toPx(), p)
+                    }
+                }
+            }
 }

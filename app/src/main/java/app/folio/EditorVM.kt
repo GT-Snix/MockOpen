@@ -602,7 +602,19 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     // ---------- forms, password, compress, pictures, info ----------
 
-    fun setField(ref: FieldRef, value: String) { doc?.setField(ref, value) }
+    fun setField(ref: FieldRef, value: String) {
+        val d = doc ?: return
+        d.setField(ref, value)
+        val spec = d.fields[ref.sourceId]?.firstOrNull { it.name == ref.name }
+        if (rememberForms && spec?.kind == FieldKind.Text && !spec.multiline) formMemory.remember(spec.label, value)
+    }
+
+    /** Remember what is typed into forms and suggest it again (D8). On by default; kept only on the phone. */
+    var rememberForms by mutableStateOf(prefs.getBoolean("rememberForms", true)); private set
+    val formMemory = FormMemory(prefs.getString("formWords", null)) { prefs.edit().putString("formWords", it).apply() }
+    fun changeRememberForms(on: Boolean) { rememberForms = on; prefs.edit().putBoolean("rememberForms", on).apply() }
+    fun forgetForms() { formMemory.forget(); say("Form answers forgotten") }
+    fun formSuggestions(f: FieldView, typed: String): List<String> = if (!rememberForms) emptyList() else formMemory.suggest(f.spec.label, typed)
 
     fun changePassword(p: String?) {
         val d = doc ?: return
@@ -646,6 +658,30 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val n = withContext(Dispatchers.IO) { Pictures.write(ctx, f, tree, base) }
         f.delete()
         say("Saved ${plural(n, "picture")}")
+    }
+
+    /**
+     * Find fields: looks for blanks (lines to write on, empty boxes, small squares) on every page that has no
+     * form fields yet, and makes them fields to fill in.
+     */
+    fun findFields() = work("Looking for blanks") {
+        val d = doc ?: return@work
+        d.readForms(PdfExtras::readForm)
+        val found = HashMap<Long, List<FieldFinder.Found>>()
+        for (p in d.pages) {
+            if (d.fieldsOn(p).isNotEmpty()) continue
+            val bmp = d.source(p.sourceId)?.render(p.index, (p.w * 2).toInt().coerceIn(400, 1800)) ?: continue
+            val f = withContext(Dispatchers.Default) { FieldFinder.inPicture(bmp, p.w) }
+            if (f.isEmpty()) continue
+            val text = d.textFor(p)
+            found[p.key] = if (text == null) f else f.map { it.copy(label = FieldFinder.label(it, text, p.w, p.h)) }
+        }
+        val n = d.addFields(found)
+        d.readForms(PdfExtras::readForm)
+        say(
+            if (n == 0) "No blanks found. Find fields looks for lines to write on, empty boxes and small squares."
+            else "Found ${plural(n, "blank")} on ${plural(found.size, "page")}. Tap one to fill it in; Undo takes them away.",
+        )
     }
 
     /**

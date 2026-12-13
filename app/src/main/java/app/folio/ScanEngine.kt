@@ -300,7 +300,7 @@ object ScanEngine {
      * like the rest of the page. The paper's brightness is the brightest colour in blocks bigger than a
      * letter, smoothed and scaled back up.
      */
-    private fun removeShadows(px: IntArray, w: Int, h: Int) {
+    internal fun removeShadows(px: IntArray, w: Int, h: Int) {
         val block = max(8, max(w, h) / 48)
         val bw = (w + block - 1) / block; val bh = (h + block - 1) / block
         val bg = Array(3) { IntArray(bw * bh) }
