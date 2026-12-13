@@ -36,7 +36,7 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
 - Combine takes .docx, .xlsx and .pptx files as well as PDFs and pictures
 - Create a new text file or Markdown note, and send text from another app's Share menu to MockOpen to keep it as a text file
 - Home with your recent files, a Files tab with search and sort, a Tools tab, and Settings (default scan filter, shadow removal, signature, Quick Preview, clearing Recent)
-- Quick Preview: a PDF opened from WhatsApp, Gmail or a file manager shows in a card over that app, with the app behind it blurred on Android 12+. From the card: Open in MockOpen, Share, Print, Open with another app, or one tap into PDF apps you pin in Settings. Password files unlock right in the card. It can be turned off in Settings on Home
+- Quick Preview: a PDF opened from WhatsApp, Gmail or a file manager shows in a card over that app, with the app behind it blurred on Android 12+. From the card: Open in MockOpen, Share, Print, Open with another app, or one tap into PDF apps you pin in Settings. Password files unlock right in the card. Word, Excel, PowerPoint, CSV, Markdown, text and code files get the same card, drawn as the pages Save as PDF would make; for a long text file or a big sheet the card shows the start and says so. Older formats it can't read yet (.odt, .ods, .odp, .rtf, .xls, .ppt) say so in the card, with Open with still there. It can be turned off in Settings on Home
 - Smooth continuous scrolling, pinch or double-tap to zoom
 - Pen, highlighter, text, boxes, and a white "cover" tool for hiding or replacing text
 - Text you add can be sans, serif or mono, bold or italic, aligned left, centre or right, and turned into a bulleted list

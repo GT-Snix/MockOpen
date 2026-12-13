@@ -69,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -168,8 +169,12 @@ private sealed interface Card {
  */
 class QuickPreviewActivity : ComponentActivity() {
     private var card by mutableStateOf<Card>(Card.Loading)
-    private var name by mutableStateOf("PDF")
+    private var name by mutableStateOf("File")
     private var bytes by mutableStateOf(0L)
+    /** What the file is; anything but a PDF is drawn as PDF pages first (see [PreviewPdf]). */
+    private var kind by mutableStateOf(FileKind.Pdf)
+    private var note by mutableStateOf<String?>(null)
+    private var mime = "application/pdf"
 
     private var uri: Uri? = null
     private var password: String? = null
@@ -195,7 +200,7 @@ class QuickPreviewActivity : ComponentActivity() {
         setContent {
             FolioTheme {
                 PreviewScreen(
-                    card = card, name = name, bytes = bytes, source = source,
+                    card = card, name = name, bytes = bytes, source = source, kind = kind, note = note,
                     onClose = ::finish, onOpen = ::openInApp, onShare = ::share, onPrint = ::printIt,
                     onOpenWith = ::openWith, onUnlock = ::load,
                 )
@@ -227,6 +232,22 @@ class QuickPreviewActivity : ComponentActivity() {
                         tmp.renameTo(original)
                         if (bytes <= 0) bytes = original.length()
                     }
+                    val type = intent?.type ?: runCatching { contentResolver.getType(u) }.getOrNull()
+                    kind = FileKind.of(name, type).let { k ->
+                        // a file the name doesn't place: a PDF if it starts like one, else text if it reads as text
+                        if (k != FileKind.Other) k
+                        else if (original.inputStream().use { i -> String(ByteArray(1024).let { b -> b.copyOf(maxOf(0, i.read(b))) }, Charsets.ISO_8859_1) }.contains("%PDF-")) FileKind.Pdf
+                        else FileKind.Text
+                    }
+                    mime = type?.takeIf { it != "*/*" && it != "application/octet-stream" } ?: if (kind == FileKind.Pdf) "application/pdf" else "*/*"
+                    if (kind != FileKind.Pdf) {
+                        val preview = File(dir, "preview.pdf")
+                        val made = PreviewPdf.make(kind, original, name, preview)
+                        source?.close()
+                        val s = PdfSource(1, preview, name, bitmaps)
+                        source = s; shown = preview; note = made.note
+                        return@withContext Card.Ready(s.refs())
+                    }
                     val f = if (pw == null) original else File(dir, "unlocked.pdf").also { original.copyTo(it, true); PdfExtras.decrypt(it, pw) }
                     source?.close()
                     val s = PdfSource(1, f, name, bitmaps)
@@ -237,9 +258,16 @@ class QuickPreviewActivity : ComponentActivity() {
                 Card.Locked(wrong = false)
             } catch (e: InvalidPasswordException) {
                 Card.Locked(wrong = true)
+            } catch (e: PreviewPdf.CantShow) {
+                Card.Failed(e.message ?: "MockOpen can't show this file.")
+            } catch (e: OutOfMemoryError) {
+                Card.Failed("This file is too big for a preview. Open it in MockOpen instead.")
             } catch (e: Exception) {
-                if (!original.exists()) Card.Failed("MockOpen wasn't allowed to read that file.")
-                else Card.Failed("That file isn't a PDF MockOpen can read.")
+                when {
+                    !original.exists() -> Card.Failed("MockOpen wasn't allowed to read that file.")
+                    kind == FileKind.Pdf -> Card.Failed("That file isn't a PDF MockOpen can read.")
+                    else -> Card.Failed("MockOpen couldn't read this file. It may be damaged.")
+                }
             }
         }
     }
@@ -263,7 +291,7 @@ class QuickPreviewActivity : ComponentActivity() {
         val u = uri ?: return finish()
         val i = Intent(this, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
-            .setDataAndType(u, "application/pdf")
+            .setDataAndType(u, mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         password?.let { i.putExtra(MainActivity.EXTRA_PASSWORD, it) }
         startActivity(i)
@@ -272,13 +300,13 @@ class QuickPreviewActivity : ComponentActivity() {
 
     /** A content URI for the file as it came, named as it was, for other apps. */
     private fun shareable(): Uri {
-        val out = File(File(cacheDir, "share").apply { mkdirs() }, if (name.endsWith(".pdf", true)) name else "$name.pdf")
+        val out = File(File(cacheDir, "share").apply { mkdirs() }, if (kind != FileKind.Pdf || name.endsWith(".pdf", true)) name else "$name.pdf")
         original.copyTo(out, true)
         return FileProvider.getUriForFile(this, "$packageName.files", out)
     }
 
     private fun share() {
-        val send = Intent(Intent.ACTION_SEND).setType("application/pdf")
+        val send = Intent(Intent.ACTION_SEND).setType(mime)
             .putExtra(Intent.EXTRA_STREAM, shareable()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startActivity(Intent.createChooser(send, name))
     }
@@ -287,7 +315,7 @@ class QuickPreviewActivity : ComponentActivity() {
 
     /** [pkg] opens the file; null asks which app, leaving MockOpen out of the list. */
     private fun openWith(pkg: String?) {
-        val view = Intent(Intent.ACTION_VIEW).setDataAndType(shareable(), "application/pdf")
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(shareable(), mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
             if (pkg != null) startActivity(view.setPackage(pkg))
@@ -297,7 +325,7 @@ class QuickPreviewActivity : ComponentActivity() {
             ))
             finish()
         } catch (e: ActivityNotFoundException) {
-            card = Card.Failed("That app can't open this PDF.")
+            card = Card.Failed("That app can't open this file.")
         }
     }
 
@@ -318,14 +346,15 @@ private fun sizeText(b: Long): String = when {
 
 @Composable
 private fun PreviewScreen(
-    card: Card, name: String, bytes: Long, source: PdfSource?,
+    card: Card, name: String, bytes: Long, source: PdfSource?, kind: FileKind, note: String?,
     onClose: () -> Unit, onOpen: () -> Unit, onShare: () -> Unit, onPrint: () -> Unit,
     onOpenWith: (String?) -> Unit, onUnlock: (String) -> Unit,
 ) {
     val ctx = LocalContext.current
-    val pinned = remember {
-        val want = QuickPreview.pinned(ctx)
-        QuickPreview.pdfApps(ctx).filter { it.first in want }
+    // the PDF apps pinned in Settings, for PDFs only
+    val pinned = remember(kind) {
+        if (kind != FileKind.Pdf) emptyList()
+        else QuickPreview.pinned(ctx).let { want -> QuickPreview.pdfApps(ctx).filter { it.first in want } }
     }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color(0x8C000000))
@@ -344,7 +373,7 @@ private fun PreviewScreen(
                     Text(name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, fontSize = 17.sp, color = Palette.Heading)
                     val pages = (card as? Card.Ready)?.pages?.size
                     Text(
-                        listOfNotNull(pages?.let { plural(it, "page") }, sizeText(bytes).ifEmpty { null }).joinToString(" · ").ifEmpty { "Quick Preview" },
+                        listOfNotNull(kind.badge.takeIf { kind != FileKind.Pdf }, pages?.let { plural(it, if (kind == FileKind.Slides) "slide" else "page") }, sizeText(bytes).ifEmpty { null }).joinToString(" · ").ifEmpty { "Quick Preview" },
                         style = MaterialTheme.typography.bodySmall, color = Palette.Subtle,
                     )
                 }
@@ -358,9 +387,13 @@ private fun PreviewScreen(
                     is Card.Locked -> Unlock(card.wrong, name, onUnlock)
                     is Card.Ready -> {
                         val px = with(LocalDensity.current) { (cardW - 32.dp).toPx() }
+                        if (note != null) Text(
+                            note, Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Palette.Card).padding(horizontal = 20.dp, vertical = 6.dp).zIndex(1f),
+                            style = MaterialTheme.typography.bodySmall, color = Palette.Subtle,
+                        )
                         LazyColumn(
                             Modifier.fillMaxWidth().background(Palette.Background),
-                            contentPadding = PaddingValues(16.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp, top = if (note != null) 44.dp else 16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {

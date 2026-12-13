@@ -92,8 +92,7 @@ margins, by moving the crop box in a new source so undo works and marks move wit
 **Step 7, closing the gaps (from 13 Dec 2026, user: "begin the work"):** what the file table and the screens
 list above promise and nothing has built yet, each part its own release:
 v0.18.0, the Save as sheet (screen 8) with the missing formats: Word to .odt, .rtf, .html, .md and .txt; CSV
-to .xlsx; Excel to .csv; Markdown to .html; the PDF's exports in the same sheet. Next: Quick Preview for every
-kind (screen 9); rows and columns in Excel; opening .odt, .rtf, .ods and .odp; old .xls and .ppt as text;
+to .xlsx; Excel to .csv; Markdown to .html; the PDF's exports in the same sheet. v0.19.0, Quick Preview for every kind (screen 9). Next: rows and columns in Excel; opening .odt, .rtf, .ods and .odp; old .xls and .ppt as text;
 .gdoc shortcuts. (Was: C3, comments, after
 marks become real PDF annotations).
 
