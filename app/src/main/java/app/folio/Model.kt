@@ -1,6 +1,7 @@
 package app.folio
 
 import android.graphics.Paint
+import java.io.File
 import android.graphics.Typeface
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
@@ -34,18 +35,38 @@ object Ids {
     fun next() = n.incrementAndGet()
 }
 
+/**
+ * A font for text added to a page. The screen and the PDF both load it from the same file on the phone, so
+ * lines break and line up the same in both. [files] are tried in order; the first that exists is used.
+ */
+enum class TextFont(val label: String, private val family: String, private val files: List<String>) {
+    Sans("Sans", "sans-serif", listOf("Roboto-Regular.ttf", "NotoSans-Regular.ttf", "DroidSans.ttf")),
+    Serif("Serif", "serif", listOf("NotoSerif-Regular.ttf", "DroidSerif-Regular.ttf", "NotoSerif-Regular.otf")),
+    Mono("Mono", "monospace", listOf("DroidSansMono.ttf", "RobotoMono-Regular.ttf", "CutiveMono.ttf"));
+
+    val file: File? by lazy { files.map { File("/system/fonts", it) }.firstOrNull { it.exists() } }
+
+    val typeface: Typeface by lazy {
+        file?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() } ?: Typeface.create(family, Typeface.NORMAL)
+    }
+}
+
+enum class TextAlign { Left, Center, Right }
+
 /** Text layout shared by the screen and the PDF writer so both put glyphs in the same place. */
 object TextMeasure {
     const val BASELINE = 0.93f
     const val LINE = 1.2f
-    val typeface: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = TextMeasure.typeface
-        textSize = 100f
-    }
+    /** How far italic text leans: x moves this much per unit of height. */
+    const val SLANT = 0.2f
+    val typeface: Typeface get() = TextFont.Sans.typeface
+    private val paints = HashMap<TextFont, Paint>()
 
     @Synchronized
-    fun width(s: String, size: Float) = paint.measureText(s) * size / 100f
+    fun width(s: String, size: Float, font: TextFont = TextFont.Sans): Float {
+        val p = paints.getOrPut(font) { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font.typeface; textSize = 100f } }
+        return p.measureText(s) * size / 100f
+    }
 }
 
 sealed interface Annot {
@@ -53,7 +74,11 @@ sealed interface Annot {
     val color: Int
     fun bounds(pw: Float, ph: Float): NRect
     fun offset(dx: Float, dy: Float): Annot
+    /** The same mark with every point moved by [f]; sizes in points stay. Used when a page is cropped. */
+    fun mapPts(f: (Pt) -> Pt): Annot
 }
+
+private fun NRect.mapPts(f: (Pt) -> Pt) = NRect.of(f(Pt(l, t)), f(Pt(r, b)))
 
 data class Ink(
     override val id: Long,
@@ -79,6 +104,8 @@ data class Ink(
 
     override fun offset(dx: Float, dy: Float) =
         copy(strokes = strokes.map { s -> s.map { Pt(it.x + dx, it.y + dy) } })
+
+    override fun mapPts(f: (Pt) -> Pt) = copy(strokes = strokes.map { s -> s.map(f) })
 
     /** True if [p] lies within [tolPt] points of any stroke. */
     fun near(p: Pt, pw: Float, ph: Float, tolPt: Float): Boolean {
@@ -114,21 +141,35 @@ data class TextNote(
     override val color: Int,
     /** MockOpen rotation of the page when the text was placed; the text is turned back so it reads upright. */
     val rot: Int = 0,
+    val font: TextFont = TextFont.Sans,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val align: TextAlign = TextAlign.Left,
 ) : Annot {
     val lines: List<String> get() = text.split('\n')
+
+    /** The widest line, in points: the box the lines are aligned in. */
+    val width: Float get() = lines.maxOf { TextMeasure.width(it, size, font) }.coerceAtLeast(size)
+
+    /** How far line [i] starts from the box's left edge, in points along the text. */
+    fun lineStart(i: Int): Float {
+        val free = width - TextMeasure.width(lines[i], size, font)
+        return when (align) { TextAlign.Left -> 0f; TextAlign.Center -> free / 2; TextAlign.Right -> free }
+    }
 
     /** Turns an offset in points (x right, y down) so it runs along the text, which stays upright. */
     fun turn(x: Float, y: Float): Pair<Float, Float> =
         PageFrame.upright(x.toDouble(), y.toDouble(), rot).let { it.x.toFloat() to it.y.toFloat() }
 
     override fun bounds(pw: Float, ph: Float): NRect {
-        val w = lines.maxOf { TextMeasure.width(it, size) }.coerceAtLeast(size)
+        val w = width + if (italic) size * TextMeasure.SLANT else 0f
         val h = size * (TextMeasure.LINE * (lines.size - 1) + 1.2f)
         val (ax, ay) = turn(w, h)
         return NRect.of(at, Pt(at.x + ax / pw, at.y + ay / ph))
     }
 
     override fun offset(dx: Float, dy: Float) = copy(at = Pt(at.x + dx, at.y + dy))
+    override fun mapPts(f: (Pt) -> Pt) = copy(at = f(at))
 }
 
 data class Box(
@@ -142,6 +183,7 @@ data class Box(
     override fun bounds(pw: Float, ph: Float) = rect
     override fun offset(dx: Float, dy: Float) =
         copy(rect = NRect(rect.l + dx, rect.t + dy, rect.r + dx, rect.b + dy))
+    override fun mapPts(f: (Pt) -> Pt) = copy(rect = rect.mapPts(f))
 }
 
 /** How a [TextMark] marks its text. */
@@ -156,6 +198,7 @@ data class TextMark(
 ) : Annot {
     override fun bounds(pw: Float, ph: Float): NRect = rects.reduce { a, b -> a.union(b) }
     override fun offset(dx: Float, dy: Float) = copy(rects = rects.map { NRect(it.l + dx, it.t + dy, it.r + dx, it.b + dy) })
+    override fun mapPts(f: (Pt) -> Pt) = copy(rects = rects.map { it.mapPts(f) })
 
     /**
      * Where an underline or strike-out line runs across [r] (in mark space, down from the top) and how thick it
@@ -210,6 +253,7 @@ data class Shape(
     }
 
     override fun offset(dx: Float, dy: Float) = copy(pts = pts.map { Pt(it.x + dx, it.y + dy) })
+    override fun mapPts(f: (Pt) -> Pt) = copy(pts = pts.map(f))
 }
 
 /** One piece of a drawn shape, in mark space: a line through [pts], closed or open, stroked or filled. */

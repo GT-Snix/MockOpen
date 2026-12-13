@@ -261,6 +261,30 @@ class Document private constructor(
         if (m != pages) edit(m)
     }
 
+    /**
+     * Crops each page in [rects] (page key to the part to keep, in mark space). The cropped pages come from a
+     * new file in which only their crop box changed, so undo brings the whole pages back. Marks move with the
+     * page; marks left wholly outside are dropped. Returns how many pages were cropped.
+     */
+    suspend fun crop(rects: Map<Long, NRect>): Int {
+        val targets = pages.filter { p -> rects[p.key]?.let { it.r - it.l < 0.999f || it.b - it.t < 0.999f } == true }
+        if (targets.isEmpty()) return 0
+        if (targets.any { fields[it.sourceId].orEmpty().isNotEmpty() }) throw IOException("Pages with form fields can't be cropped yet.")
+        val src = addSource("cropped") { f -> PdfOps.cropPages(sources, targets.map { it to rects.getValue(it.key) }, f) }
+        val at = targets.mapIndexed { i, p -> p.key to i }.toMap()
+        edit(pages.map { p ->
+            val i = at[p.key] ?: return@map p
+            val r = rects.getValue(p.key)
+            val (w, h) = src.sizes[i]
+            val inside = p.annots.filter { a -> a.bounds(p.w, p.h).let { b -> b.r > r.l && b.l < r.r && b.b > r.t && b.t < r.b } }
+            p.copy(
+                sourceId = src.id, index = i, w = w, h = h,
+                annots = inside.map { a -> a.mapPts { pt -> Pt((pt.x - r.l) / (r.r - r.l), (pt.y - r.t) / (r.b - r.t)) } },
+            )
+        })
+        return targets.size
+    }
+
     // ---------- inserting ----------
 
     /** Inserts all pages of a new source at [at]: [fill] writes that PDF into the file it is given. Returns how many. */

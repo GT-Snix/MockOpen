@@ -433,15 +433,20 @@ fun DrawScope.drawAnnot(a: Annot, cw: Float, ch: Float, scale: Float) {
             synchronized(textPaint) {
                 textPaint.textSize = px
                 textPaint.color = a.color
+                textPaint.typeface = a.font.typeface
+                textPaint.isFakeBoldText = a.bold
+                textPaint.textSkewX = if (a.italic) -TextMeasure.SLANT else 0f
                 val nc = drawContext.canvas.nativeCanvas
                 val x = a.at.x * cw
                 val y = a.at.y * ch
                 nc.save()
                 nc.rotate(-a.rot.toFloat(), x, y)
                 a.lines.forEachIndexed { i, line ->
-                    nc.drawText(line, x, y + px * (TextMeasure.BASELINE + TextMeasure.LINE * i), textPaint)
+                    nc.drawText(line, x + a.lineStart(i) * scale, y + px * (TextMeasure.BASELINE + TextMeasure.LINE * i), textPaint)
                 }
                 nc.restore()
+                textPaint.isFakeBoldText = false
+                textPaint.textSkewX = 0f
             }
         }
     }

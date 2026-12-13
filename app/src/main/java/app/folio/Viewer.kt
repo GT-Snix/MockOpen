@@ -65,6 +65,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Done
+import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.FormatUnderlined
 import androidx.compose.runtime.produceState
 import androidx.compose.material.icons.outlined.GridView
@@ -212,6 +213,8 @@ fun Viewer(vm: EditorVM) {
     var textEdit by remember { mutableStateOf<TextEdit?>(null) }
     var signPad by remember { mutableStateOf(false) }
     var signInitials by remember { mutableStateOf(false) }
+    var textLook by remember { mutableStateOf(TextLook()) }
+    var cropPage by remember { mutableStateOf<PageRef?>(null) }
     var menu by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -324,6 +327,7 @@ fun Viewer(vm: EditorVM) {
                                 MenuRow("Print", Icons.Outlined.Print) { menu = false; vm.exportForPrint { print(ctx, vm.name, it) } }
                                 HorizontalDivider()
                                 MenuRow("Organize pages", Icons.Outlined.GridView) { menu = false; vm.organizing = true }
+                                MenuRow("Crop pages", Icons.Outlined.Crop) { menu = false; cropPage = vm.pages.getOrNull(currentPage) }
                                 MenuRow("Insert PDF after this page", Icons.Outlined.PictureAsPdf) {
                                     menu = false; insertPdf.launch(arrayOf("application/pdf"))
                                 }
@@ -514,24 +518,32 @@ fun Viewer(vm: EditorVM) {
     textEdit?.let { te ->
         TextDialog(
             initial = te.existing,
-            defaultColor = styles.getValue(Tool.Text).color,
-            defaultSize = styles.getValue(Tool.Text).width,
+            defaults = textLook.copy(color = styles.getValue(Tool.Text).color, size = styles.getValue(Tool.Text).width),
             onDismiss = { textEdit = null },
-            onDone = { text, size, color ->
+            onDone = { text, look ->
                 textEdit = null
-                styles[Tool.Text] = ToolStyle(color, size)
+                styles[Tool.Text] = ToolStyle(look.color, look.size)
+                textLook = look
                 val ex = te.existing
                 when {
                     ex != null && text.isBlank() -> { vm.removeAnnots(te.pageKey, setOf(ex.id)); selected = null }
-                    ex != null -> vm.replaceAnnot(te.pageKey, ex.copy(text = text, size = size, color = color))
+                    ex != null -> vm.replaceAnnot(
+                        te.pageKey,
+                        ex.copy(text = text, size = look.size, color = look.color, font = look.font, bold = look.bold, italic = look.italic, align = look.align),
+                    )
                     text.isNotBlank() -> vm.addAnnot(
                         te.pageKey,
-                        TextNote(Ids.next(), te.at, text, size, color, vm.pages.firstOrNull { it.key == te.pageKey }?.rot ?: 0),
+                        TextNote(
+                            Ids.next(), te.at, text, look.size, look.color, vm.pages.firstOrNull { it.key == te.pageKey }?.rot ?: 0,
+                            look.font, look.bold, look.italic, look.align,
+                        ),
                     )
                 }
             },
         )
     }
+
+    cropPage?.let { p -> CropDialog(vm, p) { cropPage = null } }
 
     if (signPad) {
         val ini = signInitials

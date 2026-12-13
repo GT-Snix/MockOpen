@@ -1,5 +1,8 @@
 package app.folio
 
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
+
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,6 +50,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val SIZES = listOf(10f, 12f, 14f, 18f, 24f, 32f)
+private const val BULLET = "• "
+
+/** How new text looks; the text dialog remembers the last choices for the next box. */
+data class TextLook(
+    val size: Float = 14f,
+    val color: Int = INK_COLORS[0],
+    val font: TextFont = TextFont.Sans,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val align: TextAlign = TextAlign.Left,
+)
 
 /** Shows [EditorVM.message] as a snackbar once, then clears it. Pass the result to a SnackbarHost. */
 @Composable
@@ -59,14 +73,18 @@ fun rememberMessages(vm: EditorVM): SnackbarHostState {
 @Composable
 fun TextDialog(
     initial: TextNote?,
-    defaultColor: Int,
-    defaultSize: Float,
+    defaults: TextLook,
     onDismiss: () -> Unit,
-    onDone: (String, Float, Int) -> Unit,
+    onDone: (String, TextLook) -> Unit,
 ) {
     var text by remember { mutableStateOf(initial?.text ?: "") }
-    var size by remember { mutableFloatStateOf(initial?.size ?: defaultSize) }
-    var color by remember { mutableIntStateOf(initial?.color ?: defaultColor) }
+    var size by remember { mutableFloatStateOf(initial?.size ?: defaults.size) }
+    var color by remember { mutableIntStateOf(initial?.color ?: defaults.color) }
+    var font by remember { mutableStateOf(initial?.font ?: defaults.font) }
+    var bold by remember { mutableStateOf(initial?.bold ?: defaults.bold) }
+    var italic by remember { mutableStateOf(initial?.italic ?: defaults.italic) }
+    var align by remember { mutableStateOf(initial?.align ?: defaults.align) }
+    fun look() = TextLook(size, color, font, bold, italic, align)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -80,7 +98,36 @@ fun TextDialog(
                     onValueChange = { text = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).focusRequester(focus),
                     placeholder = { Text("Type here") },
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontFamily = androidx.compose.ui.text.font.FontFamily(font.typeface),
+                        fontWeight = if (bold) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                        fontStyle = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                        textAlign = when (align) {
+                            TextAlign.Left -> androidx.compose.ui.text.style.TextAlign.Start
+                            TextAlign.Center -> androidx.compose.ui.text.style.TextAlign.Center
+                            TextAlign.Right -> androidx.compose.ui.text.style.TextAlign.End
+                        },
+                    ),
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextFont.entries.forEach { f -> Chip(f.label, f == font) { font = f } }
+                    Spacer(Modifier.width(8.dp))
+                    Chip("B", bold) { bold = !bold }
+                    Chip("I", italic) { italic = !italic }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Chip("Left", align == TextAlign.Left) { align = TextAlign.Left }
+                    Chip("Centre", align == TextAlign.Center) { align = TextAlign.Center }
+                    Chip("Right", align == TextAlign.Right) { align = TextAlign.Right }
+                    Spacer(Modifier.width(8.dp))
+                    // Adds a bullet in front of every line, or takes them all away again.
+                    Chip("• List", text.isNotBlank() && text.lines().filter { it.isNotBlank() }.all { it.startsWith(BULLET) }) {
+                        val ls = text.lines()
+                        val on = ls.filter { it.isNotBlank() }.let { it.isNotEmpty() && it.all { l -> l.startsWith(BULLET) } }
+                        text = ls.joinToString("\n") { l -> if (on) l.removePrefix(BULLET) else if (l.isBlank() || l.startsWith(BULLET)) l else BULLET + l }
+                            .ifEmpty { BULLET }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SIZES.forEach { s ->
                         val on = s == size
@@ -97,7 +144,7 @@ fun TextDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onDone(text.trimEnd(), size, color) }) { Text("Done") } },
+        confirmButton = { TextButton(onClick = { onDone(text.trimEnd(), look()) }) { Text("Done") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

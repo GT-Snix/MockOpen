@@ -39,6 +39,8 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
 - Quick Preview: a PDF opened from WhatsApp, Gmail or a file manager shows in a card over that app, with the app behind it blurred on Android 12+. From the card: Open in MockOpen, Share, Print, Open with another app, or one tap into PDF apps you pin in Settings. Password files unlock right in the card. It can be turned off in Settings on Home
 - Smooth continuous scrolling, pinch or double-tap to zoom
 - Pen, highlighter, text, boxes, and a white "cover" tool for hiding or replacing text
+- Text you add can be sans, serif or mono, bold or italic, aligned left, centre or right, and turned into a bulleted list
+- Crop pages: drag a frame over the page, or let Trim margins find the printed part. Crop one page or all of them; with all of them, Trim margins trims each page to its own printed part. Undo brings the whole page back
 - Mark text: drag across a PDF's own words to highlight, underline or strike them out. The mark follows the lines of text, column by column
 - Shapes: lines, arrows, ovals, clouds and polygons (tap each corner). Pen, boxes and shapes can be see-through, at 60% or 30%
 - Marks for filling in paper forms that have no fields: tap to place a tick, cross or dot in one of three sizes, or drag a rounded box around an answer
@@ -97,7 +99,8 @@ Folio stay in Documents/Folio, and the app still lists and reuses them.
 - A CSV is shown as plain cells: no formulas, and nothing is worked out.
 - If MockOpen can't write to a file it opened (some apps only let it read), Save puts a copy in Documents/MockOpen and says so.
 - Marks are burned into the page when you save. They stay editable while the file is open in MockOpen, but another app sees them as part of the page, not as separate annotations.
-- Added text uses the phone's Roboto font, so Latin, Greek and Cyrillic work. Scripts Roboto doesn't cover (Devanagari, Telugu, CJK) turn into "?" when saved.
+- Added text uses fonts already on the phone (Roboto, Noto Serif, Droid Sans Mono), so Latin, Greek and Cyrillic work. Scripts those fonts don't cover (Devanagari, Telugu, CJK) turn into "?" when saved. Bold and italic are made by thickening and leaning the regular letters, so they look a little different from a true bold or italic font.
+- Cropping changes the page's crop box: what's outside is hidden, not deleted, and another app could show it again. Pages with form fields can't be cropped yet. Trim margins looks for anything that isn't near-white, so a scan with a grey edge or a page with a coloured background isn't trimmed much.
 - Form fields that use the PDF's standard fonts only take Latin letters. Saving a name like "Zoë Ωmega" into one fails with a message saying so.
 - PDF to Word gives text you can edit, not a copy of the layout. Columns side by side come out one after another, tables come out as lines of text, running headers and page numbers stay in the text, and the fonts are Word's own. Scanned pages come out as pictures, since MockOpen doesn't read text from pictures. A word broken with a hyphen at the end of a line is joined back up, which now and then also joins a real hyphenated word ("well-known") that happened to break there.
 - Mark text needs the page's own text, so it doesn't work on scans (the Highlight pen does). It follows the order the text is stored in the file, which is column by column in almost every PDF; in a file that stores its text in an odd order, a drag can mark more than the words between your fingers.

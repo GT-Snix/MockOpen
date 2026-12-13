@@ -12,6 +12,10 @@ _Avoid_: Annot, annotation (when meaning what the user drew), drawing
 A highlight, underline or strike-out made by dragging across the PDF's own words with Mark text. It follows the lines of text, unlike the Highlight pen, which is freehand.
 _Avoid_: markup (in the UI), annotation
 
+**Crop**:
+Hiding the outside of a page by moving its crop box. Trim margins is a crop to the page's printed part. Nothing is deleted from the file.
+_Avoid_: cut, trim (for a crop the user frames by hand)
+
 **Shape**:
 A line, arrow, oval, cloud or polygon drawn on a page. Form marks (tick, cross, dot, rounded box) are shapes too, made with the Marks tool.
 _Avoid_: stamp (a stamp is a picture), figure

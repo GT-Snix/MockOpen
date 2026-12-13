@@ -98,7 +98,7 @@ object PdfOps {
         val docs = HashMap<Int, PDDocument>()
         val outDoc = PDDocument()
         try {
-            var font: PDFont? = null
+            val fonts = HashMap<TextFont, PDFont>()
             for (p in pages) {
                 val src = docs.getOrPut(p.sourceId) {
                     load(sources.getValue(p.sourceId).file).also { d -> opts.values[p.sourceId]?.let { PdfExtras.fill(d, it) } }
@@ -108,8 +108,8 @@ object PdfOps {
                 val orig = PageFrame.normalize(sp.rotation)
                 np.rotation = PageFrame.combine(orig, p.rot)
                 if (p.annots.isNotEmpty()) {
-                    if (font == null && p.annots.any { it is TextNote }) font = loadFont(outDoc)
-                    drawAnnots(outDoc, np, sp.cropBox, orig, p.annots, font)
+                    for (t in p.annots) if (t is TextNote) fonts.getOrPut(t.font) { loadFont(outDoc, t.font) }
+                    drawAnnots(outDoc, np, sp.cropBox, orig, p.annots, fonts)
                 }
             }
             PdfExtras.carryForms(outDoc, docs.values)
@@ -122,18 +122,38 @@ object PdfOps {
         }
     }
 
-    private fun loadFont(doc: PDDocument): PDFont {
-        val candidates = listOf(
-            "/system/fonts/Roboto-Regular.ttf",
-            "/system/fonts/NotoSans-Regular.ttf",
-            "/system/fonts/DroidSans.ttf",
-        )
-        for (path in candidates) {
-            val f = File(path)
-            if (!f.exists()) continue
-            runCatching { return PDType0Font.load(doc, f) }
+    /**
+     * A PDF of [pages], each set to show only its rectangle (mark space, as the page is displayed) by moving
+     * its crop box. Nothing else on the page changes; marks are not drawn.
+     */
+    fun cropPages(sources: Map<Int, PageSource>, pages: List<Pair<PageRef, NRect>>, out: File) {
+        val docs = HashMap<Int, PDDocument>()
+        val outDoc = PDDocument()
+        try {
+            for ((p, r) in pages) {
+                val src = docs.getOrPut(p.sourceId) { load(sources.getValue(p.sourceId).file) }
+                val sp = src.getPage(p.index)
+                val np = outDoc.importPage(sp)
+                val cb = sp.cropBox
+                val frame = PageFrame.forUserBox(cb.width.toDouble(), cb.height.toDouble(), PageFrame.normalize(sp.rotation))
+                val origin = XY(cb.lowerLeftX.toDouble(), cb.lowerLeftY.toDouble())
+                val a = frame.markToUser(r.l.toDouble(), r.t.toDouble(), origin)
+                val b = frame.markToUser(r.r.toDouble(), r.b.toDouble(), origin)
+                np.mediaBox = sp.mediaBox
+                np.rotation = sp.rotation
+                np.cropBox = PDRectangle(minOf(a.x, b.x).toFloat(), minOf(a.y, b.y).toFloat(), abs(a.x - b.x).toFloat(), abs(a.y - b.y).toFloat())
+            }
+            outDoc.save(out)
+        } finally {
+            outDoc.close()
+            docs.values.forEach { it.close() }
         }
-        return PDType1Font.HELVETICA
+    }
+
+    /** The same font file the screen uses for [font], embedded (only the letters used), or a standard font. */
+    private fun loadFont(doc: PDDocument, font: TextFont = TextFont.Sans): PDFont {
+        for (f in listOfNotNull(font.file, TextFont.Sans.file)) runCatching { return PDType0Font.load(doc, f) }
+        return when (font) { TextFont.Serif -> PDType1Font.TIMES_ROMAN; TextFont.Mono -> PDType1Font.COURIER; else -> PDType1Font.HELVETICA }
     }
 
     /** Replaces characters the font cannot encode with '?', instead of failing the whole save. */
@@ -157,7 +177,7 @@ object PdfOps {
 
     private fun drawAnnots(
         doc: PDDocument, page: PDPage, box: PDRectangle, rot: Int,
-        annots: List<Annot>, font: PDFont?,
+        annots: List<Annot>, fonts: Map<TextFont, PDFont>,
     ) {
         val frame = PageFrame.forUserBox(box.width.toDouble(), box.height.toDouble(), rot)
         val origin = XY(box.lowerLeftX.toDouble(), box.lowerLeftY.toDouble())
@@ -264,15 +284,23 @@ object PdfOps {
                             if (poly.fill) cs.fill() else cs.stroke()
                         }
                     }
-                    is TextNote -> if (font != null) {
+                    is TextNote -> fonts[a.font]?.let { font ->
                         cs.setNonStrokingColor(c[0], c[1], c[2])
+                        if (a.bold) {
+                            // Bold is drawn by outlining the letters as well as filling them, as the screen does.
+                            cs.setStrokingColor(c[0], c[1], c[2])
+                            cs.setLineWidth(a.size / 28f)
+                        }
                         a.lines.forEachIndexed { i, line ->
                             if (line.isEmpty()) return@forEachIndexed
-                            val (ox, oy) = a.turn(0f, a.size * (TextMeasure.BASELINE + TextMeasure.LINE * i))
+                            val (ox, oy) = a.turn(a.lineStart(i), a.size * (TextMeasure.BASELINE + TextMeasure.LINE * i))
                             val p = map(a.at.x + ox / dispW, a.at.y + oy / dispH)
                             cs.beginText()
                             cs.setFont(font, a.size)
-                            cs.setTextMatrix(Matrix.getRotateInstance(Math.toRadians(frame.userTextAngle(a.rot).toDouble()), p[0], p[1]))
+                            if (a.bold) cs.setRenderingMode(com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.FILL_STROKE)
+                            val turn = Matrix.getRotateInstance(Math.toRadians(frame.userTextAngle(a.rot).toDouble()), p[0], p[1])
+                            // Italic leans the letters: x moves right as y goes up in the text's own space.
+                            cs.setTextMatrix(if (a.italic) Matrix(1f, 0f, TextMeasure.SLANT, 1f, 0f, 0f).multiply(turn) else turn)
                             cs.showText(safeText(font, line))
                             cs.endText()
                         }

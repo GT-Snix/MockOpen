@@ -98,6 +98,48 @@ class SignatureAndPictureTest {
         assertTrue("underline row $lineRow", lineRow > 28)
     }
 
+    /** Cropping keeps only the chosen part: a box at the middle of the old page fills the middle of the new one. */
+    @Test fun aCroppedPageShowsOnlyItsRectangle() {
+        val blank = File(dir, "crop-src.pdf"); PdfOps.blankPdf(blank)
+        val box = Box(1, NRect(0.4f, 0.4f, 0.6f, 0.6f), 0xFF000000.toInt(), 1f, true)
+        val marked = File(dir, "crop-marked.pdf")
+        PdfOps.export(mapOf(1 to FileSource(1, blank)), listOf(PageRef(1, 1, 0, 595f, 842f, annots = listOf(box))), marked)
+        val out = File(dir, "cropped.pdf")
+        PdfOps.cropPages(mapOf(1 to FileSource(1, marked)), listOf(PageRef(1, 1, 0, 595f, 842f) to NRect(0.3f, 0.3f, 0.7f, 0.7f)), out)
+        val bmp = Pictures.render(out, 0, 1000)
+        // 0.4 by 0.4 of an A4 page keeps A4's shape
+        assertEquals(595f / 842f, bmp.width.toFloat() / bmp.height, 0.01f)
+        fun dark(x: Float, y: Float) = (bmp.getPixel((x * bmp.width).toInt(), (y * bmp.height).toInt()) and 0xFF) < 100
+        assertTrue(dark(0.5f, 0.5f) && dark(0.3f, 0.3f) && dark(0.7f, 0.7f))
+        assertTrue(!dark(0.2f, 0.5f) && !dark(0.5f, 0.8f))
+    }
+
+    /** Bold text covers more of its line than regular; centred text sits in the middle of its box. */
+    @Test fun richTextIsDrawnIntoTheSavedPdf() {
+        val blank = File(dir, "text.pdf"); PdfOps.blankPdf(blank)
+        val black = 0xFF000000.toInt()
+        val plain = TextNote(1, Pt(0.1f, 0.1f), "Hello there", 24f, black)
+        val bold = TextNote(2, Pt(0.1f, 0.3f), "Hello there", 24f, black, bold = true)
+        val centred = TextNote(3, Pt(0.1f, 0.5f), "Wide line here\nab", 24f, black, font = TextFont.Serif, align = TextAlign.Center)
+        val out = File(dir, "text-out.pdf")
+        PdfOps.export(mapOf(1 to FileSource(1, blank)), listOf(PageRef(1, 1, 0, 595f, 842f, annots = listOf(plain, bold, centred))), out)
+        val bmp = Pictures.render(out, 0, 1190)
+        fun darkIn(t: Float, b: Float, l: Float = 0f, r: Float = 1f): Int {
+            var n = 0
+            for (y in (t * bmp.height).toInt() until (b * bmp.height).toInt()) for (x in (l * bmp.width).toInt() until (r * bmp.width).toInt())
+                if ((bmp.getPixel(x, y) and 0xFF) < 128) n++
+            return n
+        }
+        val p = darkIn(0.1f, 0.14f); val bo = darkIn(0.3f, 0.34f)
+        assertTrue("plain $p bold $bo", p > 200 && bo > p * 1.15)
+        // the short second line "ab" is centred under the wide one
+        val w = centred.width / 595f
+        val mid = 0.1f + w / 2
+        val left = darkIn(0.5f + 0.042f, 0.5f + 0.08f, 0.1f, mid); val right = darkIn(0.5f + 0.042f, 0.5f + 0.08f, mid, 0.1f + w)
+        assertTrue("left $left right $right", left > 20 && right > 20)
+        assertEquals(0, darkIn(0.5f + 0.042f, 0.5f + 0.08f, 0.1f, 0.1f + w * 0.3f))
+    }
+
     @Test fun aPagePictureKeepsTheShapeOfThePage() {
         val blank = File(dir, "a4.pdf"); PdfOps.blankPdf(blank)
         val bmp = Pictures.render(blank, 0, 2000)

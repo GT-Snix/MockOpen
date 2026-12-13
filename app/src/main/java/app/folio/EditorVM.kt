@@ -639,6 +639,22 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         say("Saved ${plural(n, "picture")}")
     }
 
+    /**
+     * Crops the pages [keys] to [rect], or, when [rect] is null, each page to its own printed part
+     * (blank pages are left alone).
+     */
+    fun cropPages(keys: List<Long>, rect: NRect?) = work("Cropping") {
+        val d = doc ?: return@work
+        val rects = HashMap<Long, NRect>()
+        for (k in keys) {
+            val p = d.pages.firstOrNull { it.key == k } ?: continue
+            val r = rect ?: d.source(p.sourceId)?.render(p.index, 700)?.let { Trim.printed(it) } ?: continue
+            rects[k] = r
+        }
+        val n = d.crop(rects)
+        say(if (n == 0) "Nothing to crop" else "Cropped ${plural(n, "page")}. Undo brings ${if (n == 1) "it" else "them"} back.")
+    }
+
     /** A text or Word file made from the open PDF, waiting for the user to pick where it goes. */
     private var converted: File? = null
 

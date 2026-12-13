@@ -85,7 +85,9 @@ output aren't planned: a PDF has no cells or slides to find. v0.11.0: C2 shapes 
 polygon), C5 opacity for pen, boxes and shapes, D2 form marks (tick, cross, dot, rounded box), D4 initials. One
 Shape mark, drawn from shared polylines on screen and in the PDF. v0.12.0: C1, Mark text (highlight,
 underline, strike out) by dragging across the page's text, picked from character boxes in the file's own
-order so a drag stays in its column. Next: E2 and E3, then C3 (comments, after
+order so a drag stays in its column. v0.13.0: E2, text boxes with font (sans, serif, mono, all from the
+phone's own font files so screen and PDF match), bold, italic, alignment and bullet lists; E3, crop and trim
+margins, by moving the crop box in a new source so undo works and marks move with the page. Next: C3 (comments, after
 marks become real PDF annotations).
 
 1. **Scanner**: camera pages, corner drag with an auto suggestion, filters Original / Auto colour /
