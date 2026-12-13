@@ -86,19 +86,27 @@ class PageText(val text: String, val boxes: List<NRect?>) {
 }
 
 object PdfOps {
-    fun init(ctx: Context) = PDFBoxResourceLoader.init(ctx.applicationContext)
+    fun init(ctx: Context) {
+        PDFBoxResourceLoader.init(ctx.applicationContext)
+        FontFiles.init(ctx.applicationContext)
+    }
 
     private fun load(f: File): PDDocument = PDDocument.load(f, MemoryUsageSetting.setupMixed(64L shl 20))
 
     /**
-     * Writes [pages] (from any number of sources) into one new PDF, burning in the annotations. [opts] fills
-     * form fields, keeps the forms fillable (or flattens them) and sets a password.
+     * Writes [pages] (from any number of sources) into one new PDF, burning in the marks and writing comments
+     * as real annotations. Annotations read from a page as marks ([imported], by source and page index) stay
+     * in the file as they were while their marks are unchanged. [opts] fills form fields, keeps the forms
+     * fillable (or flattens them) and sets a password.
      */
-    fun export(sources: Map<Int, PageSource>, pages: List<PageRef>, out: File, opts: SaveOptions = SaveOptions()) {
+    fun export(
+        sources: Map<Int, PageSource>, pages: List<PageRef>, out: File, opts: SaveOptions = SaveOptions(),
+        imported: Map<Pair<Int, Int>, List<Annot>> = emptyMap(),
+    ) {
         val docs = HashMap<Int, PDDocument>()
         val outDoc = PDDocument()
         try {
-            val fonts = HashMap<TextFont, PDFont>()
+            val fonts = HashMap<File?, PDFont>()
             for (p in pages) {
                 val src = docs.getOrPut(p.sourceId) {
                     load(sources.getValue(p.sourceId).file).also { d -> opts.values[p.sourceId]?.let { PdfExtras.fill(d, it) } }
@@ -107,9 +115,25 @@ object PdfOps {
                 val np = outDoc.importPage(sp)
                 val orig = PageFrame.normalize(sp.rotation)
                 np.rotation = PageFrame.combine(orig, p.rot)
-                if (p.annots.isNotEmpty()) {
-                    for (t in p.annots) if (t is TextNote) fonts.getOrPut(t.font) { loadFont(outDoc, t.font) }
-                    drawAnnots(outDoc, np, sp.cropBox, orig, p.annots, fonts)
+                val imp = imported[p.sourceId to p.index].orEmpty()
+                val unchanged = p.annots.filter { a -> a.origin != null && imp.any { it == a } }
+                val draw = p.annots.filter { it !is Comment && it !in unchanged }
+                val comments = p.annots.filter { it is Comment && it !in unchanged }.map { it as Comment }
+                val cb = sp.cropBox
+                val frame = PageFrame.forUserBox(cb.width.toDouble(), cb.height.toDouble(), orig)
+                val o = XY(cb.lowerLeftX.toDouble(), cb.lowerLeftY.toDouble())
+                val added = comments.flatMap { c ->
+                    PdfAnnots.writeComment(outDoc, np, c, frame.width.toFloat(), frame.height.toFloat()) { u, v ->
+                        frame.markToUser(u.toDouble(), v.toDouble(), o).let { floatArrayOf(it.x.toFloat(), it.y.toFloat()) }
+                    }
+                }
+                PdfAnnots.setAnnots(
+                    np, sp, imp.flatMap { it.origin?.indices.orEmpty() }.toSet(),
+                    unchanged.flatMap { it.origin?.indices.orEmpty() }.toSet(), added,
+                )
+                if (draw.isNotEmpty()) {
+                    for (t in draw) if (t is TextNote) t.style.let { st -> fonts.getOrPut(st.file) { loadFont(outDoc, st.file, t.font) } }
+                    drawAnnots(outDoc, np, sp.cropBox, orig, draw, fonts)
                 }
             }
             PdfExtras.carryForms(outDoc, docs.values)
@@ -134,14 +158,9 @@ object PdfOps {
                 val src = docs.getOrPut(p.sourceId) { load(sources.getValue(p.sourceId).file) }
                 val sp = src.getPage(p.index)
                 val np = outDoc.importPage(sp)
-                val cb = sp.cropBox
-                val frame = PageFrame.forUserBox(cb.width.toDouble(), cb.height.toDouble(), PageFrame.normalize(sp.rotation))
-                val origin = XY(cb.lowerLeftX.toDouble(), cb.lowerLeftY.toDouble())
-                val a = frame.markToUser(r.l.toDouble(), r.t.toDouble(), origin)
-                val b = frame.markToUser(r.r.toDouble(), r.b.toDouble(), origin)
                 np.mediaBox = sp.mediaBox
                 np.rotation = sp.rotation
-                np.cropBox = PDRectangle(minOf(a.x, b.x).toFloat(), minOf(a.y, b.y).toFloat(), abs(a.x - b.x).toFloat(), abs(a.y - b.y).toFloat())
+                np.cropBox = cropBoxFor(sp, r)
             }
             outDoc.save(out)
         } finally {
@@ -150,9 +169,28 @@ object PdfOps {
         }
     }
 
-    /** The same font file the screen uses for [font], embedded (only the letters used), or a standard font. */
-    private fun loadFont(doc: PDDocument, font: TextFont = TextFont.Sans): PDFont {
-        for (f in listOfNotNull(font.file, TextFont.Sans.file)) runCatching { return PDType0Font.load(doc, f) }
+    /**
+     * A copy of the whole file [src] with the pages in [rects] (page index to the part to keep, mark space)
+     * cropped. Everything else, form fields included, stays as it was.
+     */
+    fun cropFile(src: File, rects: Map<Int, NRect>, out: File) = load(src).use { doc ->
+        for ((i, r) in rects) doc.getPage(i).let { it.cropBox = cropBoxFor(it, r) }
+        doc.save(out)
+    }
+
+    /** The crop box that shows only [r] (mark space, as [page] is displayed) of [page]. */
+    private fun cropBoxFor(page: PDPage, r: NRect): PDRectangle {
+        val cb = page.cropBox
+        val frame = PageFrame.forUserBox(cb.width.toDouble(), cb.height.toDouble(), PageFrame.normalize(page.rotation))
+        val origin = XY(cb.lowerLeftX.toDouble(), cb.lowerLeftY.toDouble())
+        val a = frame.markToUser(r.l.toDouble(), r.t.toDouble(), origin)
+        val b = frame.markToUser(r.r.toDouble(), r.b.toDouble(), origin)
+        return PDRectangle(minOf(a.x, b.x).toFloat(), minOf(a.y, b.y).toFloat(), abs(a.x - b.x).toFloat(), abs(a.y - b.y).toFloat())
+    }
+
+    /** The same font [file] the screen uses, embedded (only the letters used), or a standard font. */
+    private fun loadFont(doc: PDDocument, file: File?, font: TextFont = TextFont.Sans): PDFont {
+        for (f in listOfNotNull(file, TextFont.Sans.style(false, false).file)) runCatching { return PDType0Font.load(doc, f) }
         return when (font) { TextFont.Serif -> PDType1Font.TIMES_ROMAN; TextFont.Mono -> PDType1Font.COURIER; else -> PDType1Font.HELVETICA }
     }
 
@@ -177,7 +215,7 @@ object PdfOps {
 
     private fun drawAnnots(
         doc: PDDocument, page: PDPage, box: PDRectangle, rot: Int,
-        annots: List<Annot>, fonts: Map<TextFont, PDFont>,
+        annots: List<Annot>, fonts: Map<File?, PDFont>,
     ) {
         val frame = PageFrame.forUserBox(box.width.toDouble(), box.height.toDouble(), rot)
         val origin = XY(box.lowerLeftX.toDouble(), box.lowerLeftY.toDouble())
@@ -284,9 +322,10 @@ object PdfOps {
                             if (poly.fill) cs.fill() else cs.stroke()
                         }
                     }
-                    is TextNote -> fonts[a.font]?.let { font ->
+                    is TextNote -> fonts[a.style.file]?.let { font ->
+                        val st = a.style
                         cs.setNonStrokingColor(c[0], c[1], c[2])
-                        if (a.bold) {
+                        if (st.fakeBold) {
                             // Bold is drawn by outlining the letters as well as filling them, as the screen does.
                             cs.setStrokingColor(c[0], c[1], c[2])
                             cs.setLineWidth(a.size / 28f)
@@ -297,14 +336,21 @@ object PdfOps {
                             val p = map(a.at.x + ox / dispW, a.at.y + oy / dispH)
                             cs.beginText()
                             cs.setFont(font, a.size)
-                            if (a.bold) cs.setRenderingMode(com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.FILL_STROKE)
+                            if (st.fakeBold) cs.setRenderingMode(com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.FILL_STROKE)
                             val turn = Matrix.getRotateInstance(Math.toRadians(frame.userTextAngle(a.rot).toDouble()), p[0], p[1])
                             // Italic leans the letters: x moves right as y goes up in the text's own space.
-                            cs.setTextMatrix(if (a.italic) Matrix(1f, 0f, TextMeasure.SLANT, 1f, 0f, 0f).multiply(turn) else turn)
+                            cs.setTextMatrix(if (st.fakeItalic) Matrix(1f, 0f, TextMeasure.SLANT, 1f, 0f, 0f).multiply(turn) else turn)
                             cs.showText(safeText(font, line))
                             cs.endText()
                         }
                     }
+                    is Foreign -> {
+                        // The picture is upright as the page is shown: its corners give the image's axes.
+                        val tl = map(a.rect.l, a.rect.t); val tr = map(a.rect.r, a.rect.t); val bl = map(a.rect.l, a.rect.b)
+                        val img = com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, a.picture)
+                        cs.drawImage(img, Matrix(tr[0] - tl[0], tr[1] - tl[1], tl[0] - bl[0], tl[1] - bl[1], bl[0], bl[1]))
+                    }
+                    is Comment -> {}
                 }
                 cs.restoreGraphicsState()
             }

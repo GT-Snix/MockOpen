@@ -99,9 +99,9 @@ fun TextDialog(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).focusRequester(focus),
                     placeholder = { Text("Type here") },
                     textStyle = androidx.compose.ui.text.TextStyle(
-                        fontFamily = androidx.compose.ui.text.font.FontFamily(font.typeface),
-                        fontWeight = if (bold) androidx.compose.ui.text.font.FontWeight.Bold else null,
-                        fontStyle = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily(font.style(bold, italic).typeface),
+                        fontWeight = if (bold && font.style(bold, italic).fakeBold) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                        fontStyle = if (italic && font.style(bold, italic).fakeItalic) androidx.compose.ui.text.font.FontStyle.Italic else null,
                         textAlign = when (align) {
                             TextAlign.Left -> androidx.compose.ui.text.style.TextAlign.Start
                             TextAlign.Center -> androidx.compose.ui.text.style.TextAlign.Center

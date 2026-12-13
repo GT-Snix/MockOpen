@@ -346,6 +346,13 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     fun say(m: String) { message = m }
 
+    /** The name put on comments; blank until the user gives one. */
+    var commentName by mutableStateOf(prefs.getString("commentName", "") ?: ""); private set
+    fun changeCommentName(n: String) { commentName = n.trim(); prefs.edit().putString("commentName", commentName).apply() }
+
+    /** A file for a new voice clip, in the open document's working folder. */
+    fun newVoiceFile(): java.io.File = doc?.voiceFile() ?: java.io.File(getApplication<Application>().cacheDir, "voice-${Ids.next()}.m4a")
+
     private fun work(label: String, block: suspend () -> Unit) = viewModelScope.launch {
         busy = label
         try {
@@ -412,6 +419,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         bitmaps.clear()
         organizing = false
         viewModelScope.launch { d.readForms(PdfExtras::readForm) }
+        viewModelScope.launch { d.readAnnots(PdfAnnots::read) }
     }
 
     /** [password] is one the user already typed for this file (in Quick Preview). */
@@ -512,6 +520,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         }
         say("Added ${plural(n, what)}")
         d.readForms(PdfExtras::readForm)
+        d.readAnnots(PdfAnnots::read)
     }
 
     fun insertPdf(uri: Uri, at: Int) = work("Inserting") {
@@ -652,6 +661,8 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
             rects[k] = r
         }
         val n = d.crop(rects)
+        d.readForms(PdfExtras::readForm)
+        d.readAnnots(PdfAnnots::read)
         say(if (n == 0) "Nothing to crop" else "Cropped ${plural(n, "page")}. Undo brings ${if (n == 1) "it" else "them"} back.")
     }
 

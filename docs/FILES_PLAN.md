@@ -87,7 +87,7 @@ Shape mark, drawn from shared polylines on screen and in the PDF. v0.12.0: C1, M
 underline, strike out) by dragging across the page's text, picked from character boxes in the file's own
 order so a drag stays in its column. v0.13.0: E2, text boxes with font (sans, serif, mono, all from the
 phone's own font files so screen and PDF match), bold, italic, alignment and bullet lists; E3, crop and trim
-margins, by moving the crop box in a new source so undo works and marks move with the page. Next: C3 (comments, after
+margins, by moving the crop box in a new source so undo works and marks move with the page. v0.14.0: C3, C4, C6, comments with answers, voice comments and your name on them, saved as real annotations; other apps' annotations read as marks and kept as they were unless changed. Next: D5, D8, D7, then D6 and E1. (Was: C3, comments, after
 marks become real PDF annotations).
 
 1. **Scanner**: camera pages, corner drag with an auto suggestion, filters Original / Auto colour /

@@ -20,6 +20,10 @@ _Avoid_: cut, trim (for a crop the user frames by hand)
 A line, arrow, oval, cloud or polygon drawn on a page. Form marks (tick, cross, dot, rounded box) are shapes too, made with the Marks tool.
 _Avoid_: stamp (a stamp is a picture), figure
 
+**Comment**:
+A note left on a page with Comment, shown as a small speech bubble, with a thread of answers and optional voice clips. Saved as a real PDF comment.
+_Avoid_: sticky note (in the UI), note
+
 **Annotation**:
 The form a **Mark** takes when it is stored inside a PDF file. Only used when talking about the file format.
 _Avoid_: Mark (when meaning the stored PDF object)

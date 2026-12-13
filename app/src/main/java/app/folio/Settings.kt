@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
@@ -40,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +74,7 @@ fun SettingsScreen(vm: EditorVM, onBack: () -> Unit) {
     var signatures by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
 
     Box(Modifier.fillMaxSize().background(Palette.Background).windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -86,7 +89,10 @@ fun SettingsScreen(vm: EditorVM, onBack: () -> Unit) {
                     SwitchRow(Icons.Outlined.AutoFixHigh, "Remove shadows", vm.scanShadows, last = true) { vm.setScanDefaults(shadows = it) }
                 }
                 Head("SIGNATURES")
-                GroupCard { SetRow(Icons.Outlined.Draw, "Manage signatures", listOfNotNull(vm.signature, vm.initials).size.let { if (it == 0) "None saved" else "$it saved" }, last = true) { signatures = true } }
+                GroupCard {
+                    SetRow(Icons.Outlined.Draw, "Manage signatures", listOfNotNull(vm.signature, vm.initials).size.let { if (it == 0) "None saved" else "$it saved" }) { signatures = true }
+                    SetRow(Icons.Outlined.Person, "Your name on comments", vm.commentName.ifBlank { "Not set" }, last = true) { naming = true }
+                }
                 Head("OPENING FILES")
                 GroupCard { SetRow(Icons.Outlined.Preview, "Quick Preview", if (QuickPreview.enabled(ctx)) "On" else "Off", last = true) { preview = true } }
                 Head("STORAGE")
@@ -121,6 +127,16 @@ fun SettingsScreen(vm: EditorVM, onBack: () -> Unit) {
         confirmButton = { TextButton(onClick = { pickFilter = false }) { Text("Close") } },
     )
     if (signatures) SignaturesDialog(vm) { signatures = false }
+    if (naming) {
+        var n by remember { mutableStateOf(vm.commentName) }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Your name on comments") },
+            text = { OutlinedTextField(n, { n = it }, singleLine = true, label = { Text("Name") }) },
+            confirmButton = { TextButton(onClick = { vm.changeCommentName(n); naming = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+        )
+    }
     if (clearing) AlertDialog(
         onDismissRequest = { clearing = false },
         title = { Text("Clear recent files?") },

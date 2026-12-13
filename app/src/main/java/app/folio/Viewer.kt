@@ -66,6 +66,8 @@ import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.FormatUnderlined
 import androidx.compose.runtime.produceState
 import androidx.compose.material.icons.outlined.GridView
@@ -149,6 +151,7 @@ private val TOOLS = listOf(
     ToolInfo(Tool.Highlight, "Highlight", Icons.Outlined.BorderColor),
     ToolInfo(Tool.Markup, "Mark text", Icons.Outlined.FormatUnderlined),
     ToolInfo(Tool.Text, "Text", Icons.Outlined.TextFields),
+    ToolInfo(Tool.Comment, "Comment", Icons.Outlined.AddComment),
     ToolInfo(Tool.Box, "Box", Icons.Outlined.CropSquare),
     ToolInfo(Tool.Shapes, "Shapes", Icons.Outlined.Category),
     ToolInfo(Tool.Whiteout, "Cover", Icons.Filled.Rectangle),
@@ -215,6 +218,10 @@ fun Viewer(vm: EditorVM) {
     var signInitials by remember { mutableStateOf(false) }
     var textLook by remember { mutableStateOf(TextLook()) }
     var cropPage by remember { mutableStateOf<PageRef?>(null) }
+    // A comment being read or answered (page key and comment), or a new one (page key and where).
+    var openComment by remember { mutableStateOf<Pair<Long, Comment>?>(null) }
+    var newComment by remember { mutableStateOf<Pair<Long, Pt>?>(null) }
+    var commentsList by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -328,6 +335,7 @@ fun Viewer(vm: EditorVM) {
                                 HorizontalDivider()
                                 MenuRow("Organize pages", Icons.Outlined.GridView) { menu = false; vm.organizing = true }
                                 MenuRow("Crop pages", Icons.Outlined.Crop) { menu = false; cropPage = vm.pages.getOrNull(currentPage) }
+                                MenuRow("Comments", Icons.Outlined.Forum) { menu = false; commentsList = true }
                                 MenuRow("Insert PDF after this page", Icons.Outlined.PictureAsPdf) {
                                     menu = false; insertPdf.launch(arrayOf("application/pdf"))
                                 }
@@ -377,10 +385,13 @@ fun Viewer(vm: EditorVM) {
                 val selAnnot = sel?.let { (pk, id) -> vm.pages.firstOrNull { it.key == pk }?.annots?.firstOrNull { it.id == id } }
                 when {
                     selAnnot != null && sel != null -> SelectionBar(
-                        isText = selAnnot is TextNote,
+                        isText = selAnnot is TextNote || selAnnot is Comment,
                         onEdit = {
-                            val t = selAnnot as TextNote
-                            textEdit = TextEdit(sel.first, t.at, t)
+                            when (selAnnot) {
+                                is TextNote -> textEdit = TextEdit(sel.first, selAnnot.at, selAnnot)
+                                is Comment -> openComment = sel.first to selAnnot
+                                else -> {}
+                            }
                         },
                         onDelete = { vm.removeAnnots(sel.first, setOf(sel.second)); selected = null },
                         onDone = { selected = null },
@@ -411,6 +422,7 @@ fun Viewer(vm: EditorVM) {
                     tool == Tool.Whiteout -> Hint("Drag over anything to cover it with white. Add text on top to replace it.")
                     tool == Tool.Eraser -> Hint("Drag across marks to remove them.")
                     tool == Tool.Select -> Hint("Tap a mark to select it, drag to move it.")
+                    tool == Tool.Comment -> Hint("Tap the page to add a comment. Tap a comment to read or answer it.")
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ToolBar(tool) { t -> tool = t; selected = null }
@@ -483,8 +495,13 @@ fun Viewer(vm: EditorVM) {
                                     else -> fieldEdit = f
                                 }
                             },
+                            onComment = { c -> openComment = p.key to c },
                             onTap = { pt, existing ->
                                 when (tool) {
+                                    Tool.Comment -> newComment = p.key to Pt(
+                                        (pt.x - Comment.ICON / 2 / p.w).coerceIn(0f, 1f - Comment.ICON / p.w),
+                                        (pt.y - Comment.ICON / 2 / p.h).coerceIn(0f, 1f - Comment.ICON / p.h),
+                                    )
                                     Tool.Text -> textEdit = TextEdit(p.key, existing?.let { (it as TextNote).at } ?: pt, existing as? TextNote)
                                     Tool.Sign -> {
                                         val sig = if (signInitials) vm.initials else vm.signature
@@ -544,6 +561,28 @@ fun Viewer(vm: EditorVM) {
     }
 
     cropPage?.let { p -> CropDialog(vm, p) { cropPage = null } }
+
+    openComment?.let { (pk, c) ->
+        CommentDialog(
+            comment = c, name = vm.commentName, newVoiceFile = vm::newVoiceFile, onName = vm::changeCommentName,
+            onSave = { vm.replaceAnnot(pk, it); openComment = null },
+            onDelete = { vm.removeAnnots(pk, setOf(c.id)); openComment = null; selected = null },
+            onDismiss = { openComment = null },
+        )
+    }
+    newComment?.let { (pk, at) ->
+        CommentDialog(
+            comment = null, name = vm.commentName, newVoiceFile = vm::newVoiceFile, onName = vm::changeCommentName,
+            onSave = { vm.addAnnot(pk, it); newComment = null },
+            onDelete = {}, onDismiss = { newComment = null }, newAt = at,
+        )
+    }
+    if (commentsList) CommentsListDialog(vm.pages, onOpen = { p, c ->
+        commentsList = false
+        openComment = p.key to c
+        val idx = vm.pages.indexOfFirst { it.key == p.key }
+        if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
+    }) { commentsList = false }
 
     if (signPad) {
         val ini = signInitials

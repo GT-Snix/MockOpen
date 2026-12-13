@@ -35,20 +35,69 @@ object Ids {
     fun next() = n.incrementAndGet()
 }
 
-/**
- * A font for text added to a page. The screen and the PDF both load it from the same file on the phone, so
- * lines break and line up the same in both. [files] are tried in order; the first that exists is used.
- */
-enum class TextFont(val label: String, private val family: String, private val files: List<String>) {
-    Sans("Sans", "sans-serif", listOf("Roboto-Regular.ttf", "NotoSans-Regular.ttf", "DroidSans.ttf")),
-    Serif("Serif", "serif", listOf("NotoSerif-Regular.ttf", "DroidSerif-Regular.ttf", "NotoSerif-Regular.otf")),
-    Mono("Mono", "monospace", listOf("DroidSansMono.ttf", "RobotoMono-Regular.ttf", "CutiveMono.ttf"));
+/** Where MockOpen's own font files are: Roboto in four styles, copied out of the app on start. */
+object FontFiles {
+    @Volatile var dir: File? = null; private set
 
-    val file: File? by lazy { files.map { File("/system/fonts", it) }.firstOrNull { it.exists() } }
-
-    val typeface: Typeface by lazy {
-        file?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() } ?: Typeface.create(family, Typeface.NORMAL)
+    fun init(ctx: android.content.Context) {
+        if (dir != null) return
+        val d = File(ctx.filesDir, "fonts").apply { mkdirs() }
+        runCatching {
+            for (name in ctx.assets.list("fonts").orEmpty()) {
+                val out = File(d, name)
+                val len = ctx.assets.openFd("fonts/$name").use { it.length }
+                if (out.length() != len) ctx.assets.open("fonts/$name").use { i -> out.outputStream().use { i.copyTo(it) } }
+            }
+        }.onFailure {
+            // Assets are compressed when openFd can't be used: copy them every time instead.
+            for (name in ctx.assets.list("fonts").orEmpty())
+                ctx.assets.open("fonts/$name").use { i -> File(d, name).outputStream().use { i.copyTo(it) } }
+        }
+        dir = d
     }
+}
+
+/**
+ * The file and look for one style of a [TextFont]: when the phone has no bold or italic file for it, the
+ * regular letters are thickened ([fakeBold]) or leaned ([fakeItalic]) instead, on screen and in the PDF.
+ */
+class FontStyle(val file: File?, val typeface: Typeface, val fakeBold: Boolean, val fakeItalic: Boolean)
+
+/**
+ * A font for text added to a page. The screen and the PDF both load the same file, so lines break and line
+ * up the same in both. Sans is MockOpen's own Roboto; Serif and Mono are the phone's fonts.
+ */
+enum class TextFont(val label: String, private val family: String) {
+    Sans("Sans", "sans-serif"),
+    Serif("Serif", "serif"),
+    Mono("Mono", "monospace");
+
+    /** The file for exactly this style, or null if there is none. */
+    private fun exact(bold: Boolean, italic: Boolean): File? {
+        val style = when { bold && italic -> "BoldItalic"; bold -> "Bold"; italic -> "Italic"; else -> "Regular" }
+        val names = when (this) {
+            Sans -> listOfNotNull(FontFiles.dir?.let { File(it, "mo-sans-${style.lowercase()}.ttf") }) +
+                if (style == "Regular") listOf(File("/system/fonts/Roboto-Regular.ttf"), File("/system/fonts/DroidSans.ttf"))
+                else if (style == "Bold") listOf(File("/system/fonts/DroidSans-Bold.ttf")) else emptyList()
+            Serif -> listOf(File("/system/fonts/NotoSerif-$style.ttf"), File("/system/fonts/DroidSerif-$style.ttf"))
+            Mono -> if (style == "Regular") listOf(File("/system/fonts/DroidSansMono.ttf"), File("/system/fonts/CutiveMono.ttf")) else emptyList()
+        }
+        return names.firstOrNull { it.exists() }
+    }
+
+    private val styles = HashMap<Int, FontStyle>()
+
+    fun style(bold: Boolean, italic: Boolean): FontStyle = synchronized(styles) {
+        styles.getOrPut((if (bold) 1 else 0) + (if (italic) 2 else 0)) {
+            val (file, fb, fi) = exact(bold, italic)?.let { Triple(it, false, false) }
+                ?: (if (bold && italic) exact(true, false)?.let { Triple(it, false, true) } ?: exact(false, true)?.let { Triple(it, true, false) } else null)
+                ?: Triple(exact(false, false), bold, italic)
+            val tf = file?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() } ?: Typeface.create(family, Typeface.NORMAL)
+            FontStyle(file, tf, fb, fi)
+        }
+    }
+
+    val typeface: Typeface get() = style(false, false).typeface
 }
 
 enum class TextAlign { Left, Center, Right }
@@ -60,18 +109,27 @@ object TextMeasure {
     /** How far italic text leans: x moves this much per unit of height. */
     const val SLANT = 0.2f
     val typeface: Typeface get() = TextFont.Sans.typeface
-    private val paints = HashMap<TextFont, Paint>()
+    private val paints = HashMap<FontStyle, Paint>()
 
     @Synchronized
-    fun width(s: String, size: Float, font: TextFont = TextFont.Sans): Float {
-        val p = paints.getOrPut(font) { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font.typeface; textSize = 100f } }
+    fun width(s: String, size: Float, font: TextFont = TextFont.Sans, bold: Boolean = false, italic: Boolean = false): Float {
+        val st = font.style(bold, italic)
+        val p = paints.getOrPut(st) { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = st.typeface; isFakeBoldText = st.fakeBold; textSize = 100f } }
         return p.measureText(s) * size / 100f
     }
 }
 
+/**
+ * The annotations of a source page a mark was read from: their places in the page's /Annots array (the
+ * annotation itself, and its popup, replies and attached voice clips). Saving keeps those annotations in the
+ * file as they were while the mark is unchanged, and takes them out once it is edited or deleted.
+ */
+data class Origin(val indices: List<Int>)
+
 sealed interface Annot {
     val id: Long
     val color: Int
+    val origin: Origin?
     fun bounds(pw: Float, ph: Float): NRect
     fun offset(dx: Float, dy: Float): Annot
     /** The same mark with every point moved by [f]; sizes in points stay. Used when a page is cropped. */
@@ -90,6 +148,8 @@ data class Ink(
     val fill: Boolean = false,
     /** 1 is solid; less lets the page show through. The highlighter has its own fixed see-through look. */
     val alpha: Float = 1f,
+    /** Where the mark was read from in the file, null for a mark made in MockOpen. */
+    override val origin: Origin? = null,
 ) : Annot {
     override fun bounds(pw: Float, ph: Float): NRect {
         var l = Float.MAX_VALUE; var t = Float.MAX_VALUE
@@ -145,15 +205,18 @@ data class TextNote(
     val bold: Boolean = false,
     val italic: Boolean = false,
     val align: TextAlign = TextAlign.Left,
+    /** Where the mark was read from in the file, null for a mark made in MockOpen. */
+    override val origin: Origin? = null,
 ) : Annot {
     val lines: List<String> get() = text.split('\n')
 
     /** The widest line, in points: the box the lines are aligned in. */
-    val width: Float get() = lines.maxOf { TextMeasure.width(it, size, font) }.coerceAtLeast(size)
+    val width: Float get() = lines.maxOf { TextMeasure.width(it, size, font, bold, italic) }.coerceAtLeast(size)
+    val style: FontStyle get() = font.style(bold, italic)
 
     /** How far line [i] starts from the box's left edge, in points along the text. */
     fun lineStart(i: Int): Float {
-        val free = width - TextMeasure.width(lines[i], size, font)
+        val free = width - TextMeasure.width(lines[i], size, font, bold, italic)
         return when (align) { TextAlign.Left -> 0f; TextAlign.Center -> free / 2; TextAlign.Right -> free }
     }
 
@@ -162,7 +225,7 @@ data class TextNote(
         PageFrame.upright(x.toDouble(), y.toDouble(), rot).let { it.x.toFloat() to it.y.toFloat() }
 
     override fun bounds(pw: Float, ph: Float): NRect {
-        val w = width + if (italic) size * TextMeasure.SLANT else 0f
+        val w = width + if (italic) size * TextMeasure.SLANT * 0.6f else 0f
         val h = size * (TextMeasure.LINE * (lines.size - 1) + 1.2f)
         val (ax, ay) = turn(w, h)
         return NRect.of(at, Pt(at.x + ax / pw, at.y + ay / ph))
@@ -179,6 +242,8 @@ data class Box(
     val width: Float,
     val filled: Boolean,
     val alpha: Float = 1f,
+    /** Where the mark was read from in the file, null for a mark made in MockOpen. */
+    override val origin: Origin? = null,
 ) : Annot {
     override fun bounds(pw: Float, ph: Float) = rect
     override fun offset(dx: Float, dy: Float) =
@@ -195,6 +260,8 @@ data class TextMark(
     val kind: MarkupKind,
     val rects: List<NRect>,
     override val color: Int,
+    /** Where the mark was read from in the file, null for a mark made in MockOpen. */
+    override val origin: Origin? = null,
 ) : Annot {
     override fun bounds(pw: Float, ph: Float): NRect = rects.reduce { a, b -> a.union(b) }
     override fun offset(dx: Float, dy: Float) = copy(rects = rects.map { NRect(it.l + dx, it.t + dy, it.r + dx, it.b + dy) })
@@ -240,6 +307,8 @@ data class Shape(
     val width: Float,
     val alpha: Float = 1f,
     val rot: Int = 0,
+    /** Where the mark was read from in the file, null for a mark made in MockOpen. */
+    override val origin: Origin? = null,
 ) : Annot {
     override fun bounds(pw: Float, ph: Float): NRect {
         val extra = width / 2 + when (kind) {
@@ -254,6 +323,63 @@ data class Shape(
 
     override fun offset(dx: Float, dy: Float) = copy(pts = pts.map { Pt(it.x + dx, it.y + dy) })
     override fun mapPts(f: (Pt) -> Pt) = copy(pts = pts.map(f))
+}
+
+/** One answer in a comment's thread. [audio] is a voice clip in the document's working folder. */
+data class Reply(
+    val id: Long,
+    val author: String,
+    val text: String,
+    val time: Long,
+    val audio: String? = null,
+    val audioMs: Int = 0,
+)
+
+/**
+ * A sticky-note comment: an icon on the page at [at] (its top-left corner), with a thread of [replies]. It is
+ * saved as a real PDF comment, not drawn into the page, so other PDF apps list it and can answer it.
+ */
+data class Comment(
+    override val id: Long,
+    val at: Pt,
+    override val color: Int,
+    val author: String,
+    val text: String,
+    val time: Long,
+    val replies: List<Reply> = emptyList(),
+    val audio: String? = null,
+    val audioMs: Int = 0,
+    /** Where the mark was read from in the file, null for a mark made in MockOpen. */
+    override val origin: Origin? = null,
+) : Annot {
+    override fun bounds(pw: Float, ph: Float) = NRect(at.x, at.y, at.x + ICON / pw, at.y + ICON / ph)
+    override fun offset(dx: Float, dy: Float) = copy(at = Pt(at.x + dx, at.y + dy))
+    override fun mapPts(f: (Pt) -> Pt) = copy(at = f(at))
+
+    /** Everything said in the thread, for counting and listing. */
+    val count: Int get() = 1 + replies.size
+
+    companion object {
+        /** The icon's size on the page, in points. */
+        const val ICON = 20f
+    }
+}
+
+/**
+ * An annotation from another app that MockOpen has no mark for (a stamp, say). It is shown as a picture of
+ * its own appearance, made when the file was read, and kept in the file as it is unless deleted or moved.
+ */
+data class Foreign(
+    override val id: Long,
+    val rect: NRect,
+    val picture: android.graphics.Bitmap,
+    val kind: String,
+    override val origin: Origin? = null,
+) : Annot {
+    override val color: Int get() = 0xFF000000.toInt()
+    override fun bounds(pw: Float, ph: Float) = rect
+    override fun offset(dx: Float, dy: Float) = copy(rect = NRect(rect.l + dx, rect.t + dy, rect.r + dx, rect.b + dy))
+    override fun mapPts(f: (Pt) -> Pt) = copy(rect = rect.mapPts(f))
 }
 
 /** One piece of a drawn shape, in mark space: a line through [pts], closed or open, stroked or filled. */

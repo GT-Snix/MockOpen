@@ -44,7 +44,7 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-enum class Tool { Hand, Select, Pen, Highlight, Markup, Text, Box, Shapes, Whiteout, Sign, Marks, Eraser }
+enum class Tool { Hand, Select, Pen, Highlight, Markup, Text, Comment, Box, Shapes, Whiteout, Sign, Marks, Eraser }
 
 /**
  * How the tool draws. [width] is the line width in points, the text size for Text, and the mark size for Marks.
@@ -84,6 +84,8 @@ fun PageView(
     pageText: PageTextState? = null,
     /** Mark text was used on a page with no text ([loading] false) or before its text was read. */
     onNoText: (loading: Boolean) -> Unit = {},
+    /** A comment's icon was tapped (with the View or Comment tool). */
+    onComment: (Comment) -> Unit = {},
 ) {
     val frame = PageFrame(page.w.toDouble(), page.h.toDouble(), applied = page.rot)
     val rot = frame.applied
@@ -121,6 +123,13 @@ fun PageView(
     val tap by rememberUpdatedState(onTap)
     val curFields by rememberUpdatedState(fields)
     val fieldTap by rememberUpdatedState(onField)
+    val commentTap by rememberUpdatedState(onComment)
+
+    /** The comment whose icon is under [p], with a little room around it for a finger. */
+    fun commentAt(p: Pt): Comment? {
+        val padX = 8f / cur.w; val padY = 8f / cur.h
+        return cur.annots.lastOrNull { it is Comment && it.bounds(cur.w, cur.h).let { b -> NRect(b.l - padX, b.t - padY, b.r + padX, b.b + padY).contains(p) } } as? Comment
+    }
 
     fun norm(o: Offset): Pt =
         frame.screenToMark(o.x.toDouble(), o.y.toDouble(), dw.toDouble()).let { Pt(it.x.toFloat(), it.y.toFloat()) }
@@ -151,13 +160,14 @@ fun PageView(
 
     val gestures = when (tool) {
         // A tap on a field. Nothing is consumed, so the page still scrolls and double-tap still zooms.
-        Tool.Hand -> if (fields.isEmpty()) Modifier else Modifier.pointerInput(tool, dw, rot) {
+        Tool.Hand -> if (fields.isEmpty() && page.annots.none { it is Comment }) Modifier else Modifier.pointerInput(tool, dw, rot) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val up = waitForUpOrCancellation() ?: return@awaitEachGesture
                 if (up.uptimeMillis - down.uptimeMillis > 500) return@awaitEachGesture
                 if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
                 val p = norm(up.position)
+                commentAt(p)?.let { commentTap(it); return@awaitEachGesture }
                 val pad = 3f / cur.w
                 curFields.lastOrNull { it.widget.rect.contains(p, pad) }?.let { fieldTap(it) }
             }
@@ -295,9 +305,10 @@ fun PageView(
                 erased.clear()
             }
         }
-        Tool.Text, Tool.Sign -> Modifier.pointerInput(tool, dw, rot) {
+        Tool.Text, Tool.Sign, Tool.Comment -> Modifier.pointerInput(tool, dw, rot) {
             detectTapGestures { o ->
                 val p = norm(o)
+                if (tool == Tool.Comment) commentAt(p)?.let { commentTap(it); return@detectTapGestures }
                 tap(p, if (tool == Tool.Text) hit(p)?.takeIf { it is TextNote } else null)
             }
         }
@@ -433,9 +444,10 @@ fun DrawScope.drawAnnot(a: Annot, cw: Float, ch: Float, scale: Float) {
             synchronized(textPaint) {
                 textPaint.textSize = px
                 textPaint.color = a.color
-                textPaint.typeface = a.font.typeface
-                textPaint.isFakeBoldText = a.bold
-                textPaint.textSkewX = if (a.italic) -TextMeasure.SLANT else 0f
+                val st = a.style
+                textPaint.typeface = st.typeface
+                textPaint.isFakeBoldText = st.fakeBold
+                textPaint.textSkewX = if (st.fakeItalic) -TextMeasure.SLANT else 0f
                 val nc = drawContext.canvas.nativeCanvas
                 val x = a.at.x * cw
                 val y = a.at.y * ch
@@ -448,6 +460,44 @@ fun DrawScope.drawAnnot(a: Annot, cw: Float, ch: Float, scale: Float) {
                 textPaint.isFakeBoldText = false
                 textPaint.textSkewX = 0f
             }
+        }
+        is Foreign -> drawImage(
+            a.picture.asImageBitmap(),
+            srcOffset = IntOffset.Zero, srcSize = IntSize(a.picture.width, a.picture.height),
+            dstOffset = IntOffset((a.rect.l * cw).roundToInt(), (a.rect.t * ch).roundToInt()),
+            dstSize = IntSize(((a.rect.r - a.rect.l) * cw).roundToInt().coerceAtLeast(1), ((a.rect.b - a.rect.t) * ch).roundToInt().coerceAtLeast(1)),
+            filterQuality = FilterQuality.Medium,
+        )
+        is Comment -> drawCommentIcon(a, cw, ch, scale)
+    }
+}
+
+/** A comment's icon: a speech bubble in its colour, with the number of answers when there are any. */
+private fun DrawScope.drawCommentIcon(a: Comment, cw: Float, ch: Float, scale: Float) {
+    val s = Comment.ICON * scale
+    val x = a.at.x * cw; val y = a.at.y * ch
+    val r = s * 0.18f
+    val body = Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(x, y, x + s, y + s * 0.78f, r, r))
+        moveTo(x + s * 0.22f, y + s * 0.74f); lineTo(x + s * 0.2f, y + s); lineTo(x + s * 0.48f, y + s * 0.74f); close()
+    }
+    drawPath(body, Color(a.color))
+    drawPath(body, Color(0x99000000), style = Stroke(maxOf(1f, s * 0.05f)))
+    val ink = Color(0xCC1B1B1B)
+    for (k in 0..2) {
+        val ly = y + s * (0.2f + 0.17f * k)
+        drawLine(ink, Offset(x + s * 0.2f, ly), Offset(x + s * (if (k == 2) 0.55f else 0.8f), ly), maxOf(1f, s * 0.06f))
+    }
+    if (a.replies.isNotEmpty() || a.audio != null) {
+        val c = Offset(x + s, y)
+        drawCircle(Color(0xFF7646D8), s * 0.3f, c)
+        synchronized(textPaint) {
+            textPaint.textSize = s * 0.36f
+            textPaint.color = android.graphics.Color.WHITE
+            textPaint.typeface = TextMeasure.typeface
+            val label = if (a.replies.isNotEmpty()) "${a.replies.size}" else "\u266A"
+            val w = textPaint.measureText(label)
+            drawContext.canvas.nativeCanvas.drawText(label, c.x - w / 2, c.y + s * 0.13f, textPaint)
         }
     }
 }

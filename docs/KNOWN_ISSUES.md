@@ -3,19 +3,12 @@
 Bugs we know about and have chosen not to fix yet. Each one says where it was found and when it is
 planned to be fixed.
 
-## Annotations from other apps are invisible
+## Fixed: annotations from other apps were invisible
 
-Highlights, notes, drawings and other annotations added in Acrobat, Preview or any other app do not show
-in Folio. The page opens as if they weren't there. (Form fields are the exception: they do show.)
-
-- **Why:** Folio draws pages with Android's PdfRenderer in display mode, which draws none of the markup
-  annotations tested (spike B in `docs/SPIKE.md`; form fields are drawn, spike F). Folio draws only its own marks on top, and it reads no
-  annotations from the file.
-- **Found:** spike B, 7 Dec 2026 (emulator, Android 16).
-- **Planned:** v0.3, together with storing Folio's own marks as real PDF annotations. Not part of the
-  refactor: the refactor keeps every behaviour exactly as it is.
-- **Saving:** annotations from other apps are not lost when Folio saves; pages are copied with their
-  annotations. They are just not shown. (Not yet verified with a test.)
+Fixed in v0.14.0. PdfRenderer still draws none of them (spike B), so MockOpen reads them with pdfbox in the
+background after a file opens and shows them as its own marks; kinds it has no mark for are drawn from their
+own appearance with pdfbox's renderer. Saving keeps each one in the file as it was unless it was changed or
+deleted. Tested in `AnnotsTest`.
 
 ## Risk: PdfRenderer is untested below Android 16
 

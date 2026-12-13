@@ -149,6 +149,7 @@ class Document private constructor(
         for (id in sources.keys.toList()) {
             sources.remove(id)?.let { s -> runCatching { s.close() }; s.file.delete() }
         }
+        synchronized(voiceFiles) { voiceFiles.forEach { it.delete() } }
         textCache.clear()
         flowCache.clear()
     }
@@ -194,6 +195,42 @@ class Document private constructor(
         updatePage(pageKey) { p -> p.copy(annots = p.annots.filterNot { it.id in ids }) }
 
     // ---------- forms and password ----------
+
+    // ---------- annotations from the file ----------
+
+    /**
+     * Marks read from the sources' own annotations, by source id and page index, exactly as they were read.
+     * Saving compares against these to know which annotations are unchanged and can stay in the file as they are.
+     */
+    @Volatile var imported: Map<Pair<Int, Int>, List<Annot>> = emptyMap(); private set
+    private val annotsRead = HashSet<Int>()
+    private val voiceFiles = java.util.Collections.synchronizedList(ArrayList<File>())
+
+    /** A new file in the document's working folder for a voice clip; deleted when the document closes. */
+    fun voiceFile(): File = File(dir.apply { mkdirs() }, "voice-${Ids.next()}.m4a").also { voiceFiles += it }
+
+    /**
+     * Reads the annotations of every source not read yet ([read] is PdfAnnots.read in the app) and puts them on
+     * their pages as marks. Not an edit: it isn't undone and doesn't make the document need saving.
+     */
+    suspend fun readAnnots(read: (File, File) -> Map<Int, List<Annot>>) {
+        val todo = synchronized(annotsRead) { sources.toMap().filterKeys { it !in annotsRead }.also { annotsRead += it.keys } }
+        if (todo.isEmpty()) return
+        val found = withContext(Dispatchers.IO) { todo.mapValues { runCatching { read(it.value.file, dir) }.getOrDefault(emptyMap()) } }
+        if (closed) return
+        val add = HashMap<Pair<Int, Int>, List<Annot>>()
+        for ((id, byPage) in found) for ((i, marks) in byPage) add[id to i] = marks
+        if (add.isEmpty()) return
+        for (m in add.values.flatten()) when (m) {
+            is Comment -> { m.audio?.let { voiceFiles += File(it) }; m.replies.forEach { r -> r.audio?.let { voiceFiles += File(it) } } }
+            else -> {}
+        }
+        imported = imported + add
+        fun patch(ps: List<PageRef>) = ps.map { p -> add[p.sourceId to p.index]?.let { p.copy(annots = it + p.annots) } ?: p }
+        pages = patch(pages)
+        val u = undoStack.map { Snap(patch(it.pages), it.values) }; undoStack.clear(); undoStack.addAll(u)
+        val r = redoStack.map { Snap(patch(it.pages), it.values) }; redoStack.clear(); redoStack.addAll(r)
+    }
 
     /** Reads the form fields of every source not read yet. [read] is PdfExtras.readForm in the app. */
     suspend fun readForms(read: (File) -> List<FormField>) {
@@ -267,22 +304,65 @@ class Document private constructor(
      * page; marks left wholly outside are dropped. Returns how many pages were cropped.
      */
     suspend fun crop(rects: Map<Long, NRect>): Int {
-        val targets = pages.filter { p -> rects[p.key]?.let { it.r - it.l < 0.999f || it.b - it.t < 0.999f } == true }
-        if (targets.isEmpty()) return 0
-        if (targets.any { fields[it.sourceId].orEmpty().isNotEmpty() }) throw IOException("Pages with form fields can't be cropped yet.")
-        val src = addSource("cropped") { f -> PdfOps.cropPages(sources, targets.map { it to rects.getValue(it.key) }, f) }
-        val at = targets.mapIndexed { i, p -> p.key to i }.toMap()
-        edit(pages.map { p ->
-            val i = at[p.key] ?: return@map p
-            val r = rects.getValue(p.key)
-            val (w, h) = src.sizes[i]
-            val inside = p.annots.filter { a -> a.bounds(p.w, p.h).let { b -> b.r > r.l && b.l < r.r && b.b > r.t && b.t < r.b } }
-            p.copy(
-                sourceId = src.id, index = i, w = w, h = h,
-                annots = inside.map { a -> a.mapPts { pt -> Pt((pt.x - r.l) / (r.r - r.l), (pt.y - r.t) / (r.b - r.t)) } },
-            )
-        })
-        return targets.size
+        fun real(r: NRect?) = r != null && (r.r - r.l < 0.999f || r.b - r.t < 0.999f)
+        val asked = pages.filter { real(rects[it.key]) }
+        if (asked.isEmpty()) return 0
+        val hasForm = { id: Int -> fields[id].orEmpty().isNotEmpty() }
+
+        // A page with form fields is cropped in a copy of its whole file, so the fields keep working. Every
+        // copy of that page in the document is the same page there, so they are all cropped alike.
+        val formRects = HashMap<Pair<Int, Int>, NRect>()
+        for (p in asked) if (hasForm(p.sourceId)) formRects.getOrPut(p.sourceId to p.index) { rects.getValue(p.key) }
+        val newSource = HashMap<Int, PageSource>()
+        for (id in formRects.keys.map { it.first }.distinct()) {
+            val old = sources[id] ?: continue
+            newSource[id] = addSource(name) { f ->
+                PdfOps.cropFile(old.file, formRects.filterKeys { it.first == id }.mapKeys { it.key.second }, f)
+            }
+        }
+        val plain = asked.filterNot { hasForm(it.sourceId) }
+        val plainSrc = if (plain.isEmpty()) null
+            else addSource("cropped") { f -> PdfOps.cropPages(sources, plain.map { it to rects.getValue(it.key) }, f) }
+        val plainAt = plain.mapIndexed { i, p -> p.key to i }.toMap()
+        fun cropMap(r: NRect): (Pt) -> Pt = { pt -> Pt((pt.x - r.l) / (r.r - r.l), (pt.y - r.t) / (r.b - r.t)) }
+
+        // The new files carry the same annotations, already read: move their marks as the pages' marks move.
+        synchronized(annotsRead) { annotsRead += newSource.values.map { it.id } + listOfNotNull(plainSrc?.id) }
+        val carried = HashMap<Pair<Int, Int>, List<Annot>>()
+        for ((oldId, ns) in newSource) for (i in ns.sizes.indices) imported[oldId to i]?.let { marks ->
+            val r = formRects[oldId to i]
+            carried[ns.id to i] = if (r == null) marks else marks.map { it.mapPts(cropMap(r)) }
+        }
+        if (plainSrc != null) plain.forEachIndexed { i, p ->
+            imported[p.sourceId to p.index]?.let { marks -> carried[plainSrc.id to i] = marks.map { it.mapPts(cropMap(rects.getValue(p.key))) } }
+        }
+        if (carried.isNotEmpty()) imported = imported + carried
+
+        fun moveMarks(p: PageRef, r: NRect): List<Annot> =
+            p.annots.filter { a -> a.bounds(p.w, p.h).let { b -> b.r > r.l && b.l < r.r && b.b > r.t && b.t < r.b } }
+                .map { a -> a.mapPts(cropMap(r)) }
+
+        var n = 0
+        val newPages = pages.map { p ->
+            val ns = newSource[p.sourceId]
+            when {
+                ns != null -> {
+                    val r = formRects[p.sourceId to p.index]
+                    val (w, h) = ns.sizes[p.index]
+                    if (r == null) p.copy(sourceId = ns.id) else { n++; p.copy(sourceId = ns.id, w = w, h = h, annots = moveMarks(p, r)) }
+                }
+                plainSrc != null && p.key in plainAt -> {
+                    val i = plainAt.getValue(p.key)
+                    val (w, h) = plainSrc.sizes[i]
+                    n++
+                    p.copy(sourceId = plainSrc.id, index = i, w = w, h = h, annots = moveMarks(p, rects.getValue(p.key)))
+                }
+                else -> p
+            }
+        }
+        val newValues = values.mapKeys { (ref, _) -> newSource[ref.sourceId]?.let { ref.copy(sourceId = it.id) } ?: ref }
+        change { pages = newPages; values = newValues }
+        return n
     }
 
     // ---------- inserting ----------
@@ -308,7 +388,7 @@ class Document private constructor(
             password = withPassword,
             flatten = flatten,
         )
-        PdfOps.export(sources, if (keys == null) pages else pages.filter { it.key in keys }, file, opts)
+        PdfOps.export(sources, if (keys == null) pages else pages.filter { it.key in keys }, file, opts, imported)
     }
 
     /** The file the document was opened from (its first source), for File info. */

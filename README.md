@@ -47,6 +47,8 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
 - Draw your signature once and stamp it anywhere, or type your name in a script, classic or plain style. Typed signatures are saved as letter shapes, so they look the same in every PDF app
 - Initials too, kept separately from the signature and placed smaller
 - Select a mark to move, edit or delete it, with undo and redo for everything
+- Comments: tap the page with Comment to leave a note, answer someone else's, or record a voice comment. Menu, Comments lists them all. They are saved as real PDF comments, so Acrobat, Preview and other apps list them and can answer them. Your name on comments is set in Settings
+- Highlights, drawings, boxes, lines, text boxes, sticky notes and stamps that other apps put in a PDF show up, and you can move, change or delete them like your own marks
 - Search inside the document
 - Copy a page to the clipboard as a picture, to paste into a chat or a document
 - Home-screen shortcuts (long-press the icon): Open PDF, Images to PDF, Blank PDF
@@ -72,7 +74,7 @@ You need the Android command-line tools (Homebrew `android-commandlinetools`), J
 ```
 
 `build.sh` fails if the APK asks for internet, storage, phone-state or location permissions
-(`tools/check_permissions.sh`).
+(`tools/check_permissions.sh`). The one permission MockOpen asks for is the microphone, for voice comments, and only when you record one.
 
 PDFs opened from other apps are copied to Documents/MockOpen. Copies made while the app was called
 Folio stay in Documents/Folio, and the app still lists and reuses them.
@@ -98,9 +100,11 @@ Folio stay in Documents/Folio, and the app still lists and reuses them.
 - Text files over 1 MB open read-only, and files over 8 MB don't open as text.
 - A CSV is shown as plain cells: no formulas, and nothing is worked out.
 - If MockOpen can't write to a file it opened (some apps only let it read), Save puts a copy in Documents/MockOpen and says so.
-- Marks are burned into the page when you save. They stay editable while the file is open in MockOpen, but another app sees them as part of the page, not as separate annotations.
-- Added text uses fonts already on the phone (Roboto, Noto Serif, Droid Sans Mono), so Latin, Greek and Cyrillic work. Scripts those fonts don't cover (Devanagari, Telugu, CJK) turn into "?" when saved. Bold and italic are made by thickening and leaning the regular letters, so they look a little different from a true bold or italic font.
-- Cropping changes the page's crop box: what's outside is hidden, not deleted, and another app could show it again. Pages with form fields can't be cropped yet. Trim margins looks for anything that isn't near-white, so a scan with a grey edge or a page with a coloured background isn't trimmed much.
+- Your own marks (pen, highlights, text, shapes, signatures) are still burned into the page when you save: another app sees them as part of the page, not as separate annotations. Comments are the exception, saved as real comments.
+- Annotations from other apps stay in the file as they were, unless you change or delete them; one you change is then burned into the page like your own marks. Anything MockOpen has no mark for (a stamp, say) is shown as a picture of itself, so it can be moved or deleted but not edited. Callout lines on text boxes, and cloud borders on other apps' boxes, aren't shown.
+- Voice comments are stored in the PDF as attached audio files. Apps that don't know MockOpen's comments show them as a paperclip you can open. Recording needs the microphone, which MockOpen asks for the first time you record and never before.
+- Added text uses fonts already on the phone (Roboto, Noto Serif, Droid Sans Mono), so Latin, Greek and Cyrillic work. Scripts those fonts don't cover (Devanagari, Telugu, CJK) turn into "?" when saved. Sans and Serif have real bold and italic letters (MockOpen carries its own Roboto in four styles). Mono has none on the phone, so its bold and italic are made by thickening and leaning the regular letters.
+- Cropping changes the page's crop box: what's outside is hidden, not deleted, and another app could show it again. Trim margins looks for anything that isn't near-white, so a scan with a grey edge or a page with a coloured background isn't trimmed much.
 - Form fields that use the PDF's standard fonts only take Latin letters. Saving a name like "Zoë Ωmega" into one fails with a message saying so.
 - PDF to Word gives text you can edit, not a copy of the layout. Columns side by side come out one after another, tables come out as lines of text, running headers and page numbers stay in the text, and the fonts are Word's own. Scanned pages come out as pictures, since MockOpen doesn't read text from pictures. A word broken with a hyphen at the end of a line is joined back up, which now and then also joins a real hyphenated word ("well-known") that happened to break there.
 - Mark text needs the page's own text, so it doesn't work on scans (the Highlight pen does). It follows the order the text is stored in the file, which is column by column in almost every PDF; in a file that stores its text in an odd order, a drag can mark more than the words between your fingers.
