@@ -59,6 +59,14 @@ _Avoid_: file (when meaning what is open), editor
 A part of a PDF the file itself marks as fillable: a text box, a check box, a radio button or a list. Its value is stored in the file, unlike a **Mark**.
 _Avoid_: input, widget (a widget is one place a field shows on a page)
 
+**Digital ID**:
+A private key and its certificate, kept in Android's key store, that makes **Digital signatures**. Made on the phone or imported from a .p12 / .pfx file.
+_Avoid_: certificate (that is only the public half), key
+
+**Digital signature**:
+A cryptographic signature over the file's bytes that anyone can check, shown as a box with the signer's name. Different from a drawn **Signature**, which is a mark.
+_Avoid_: e-signature, certified signature
+
 **Find form fields**:
 Turning a flat form's blanks (lines, empty boxes, small squares) into **Form fields**, found in the page's picture and named after the words beside them.
 _Avoid_: detect, auto-form, OCR (no text is read from pictures)

@@ -69,6 +69,8 @@ import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.FormatUnderlined
 import androidx.compose.runtime.produceState
 import androidx.compose.material.icons.outlined.GridView
@@ -217,6 +219,12 @@ fun Viewer(vm: EditorVM) {
     var textEdit by remember { mutableStateOf<TextEdit?>(null) }
     var signPad by remember { mutableStateOf(false) }
     var signInitials by remember { mutableStateOf(false) }
+    var signDigital by remember { mutableStateOf(false) }
+    var digitalAt by remember { mutableStateOf<EditorVM.SignPlace?>(null) }
+    var digitalWith by remember { mutableStateOf<Pair<DigitalIds.Id, String?>?>(null) }
+    var idsDialog by remember { mutableStateOf(false) }
+    var signaturesList by remember { mutableStateOf(false) }
+    var breakAndThen by remember { mutableStateOf<(() -> Unit)?>(null) }
     var textLook by remember { mutableStateOf(TextLook()) }
     var cropPage by remember { mutableStateOf<PageRef?>(null) }
     // A comment being read or answered (page key and comment), or a new one (page key and where).
@@ -252,6 +260,15 @@ fun Viewer(vm: EditorVM) {
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         uri?.let { vm.saveAs(it) }
     }
+    val saveSigned = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val w = digitalWith; val at = digitalAt
+        digitalWith = null; digitalAt = null
+        if (uri != null && w != null && at != null) vm.signTo(uri, w.first, at, w.second)
+    }
+    /** Saving a signed file rewrites it, which breaks its signatures: say so first. */
+    fun guarded(action: () -> Unit) {
+        if (vm.signatures.any { it.status == PdfSign.Status.Good }) breakAndThen = action else action()
+    }
     val insertPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { vm.insertPdf(it, currentPage + 1) }
     }
@@ -270,7 +287,7 @@ fun Viewer(vm: EditorVM) {
     val saveWord = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
     ) { vm.saveConverted(it) }
-    val doSave = { vm.save { saveAs.launch(vm.name) } }
+    val doSave = { guarded { vm.save { saveAs.launch(vm.name) } } }
     val doc = vm.doc
 
     BackHandler {
@@ -330,7 +347,7 @@ fun Viewer(vm: EditorVM) {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                                 MenuRow("Save", Icons.Outlined.Save) { menu = false; doSave() }
-                                MenuRow("Save as…", Icons.Outlined.SaveAs) { menu = false; saveAs.launch(vm.name) }
+                                MenuRow("Save as…", Icons.Outlined.SaveAs) { menu = false; guarded { saveAs.launch(vm.name) } }
                                 MenuRow("Share", Icons.Outlined.Share) { menu = false; vm.share { ctx.startActivity(it) } }
                                 MenuRow("Print", Icons.Outlined.Print) { menu = false; vm.exportForPrint { print(ctx, vm.name, it) } }
                                 HorizontalDivider()
@@ -338,6 +355,10 @@ fun Viewer(vm: EditorVM) {
                                 MenuRow("Crop pages", Icons.Outlined.Crop) { menu = false; cropPage = vm.pages.getOrNull(currentPage) }
                                 MenuRow("Comments", Icons.Outlined.Forum) { menu = false; commentsList = true }
                                 MenuRow("Find form fields", Icons.Outlined.EditNote) { menu = false; vm.findFields() }
+                                MenuRow("Sign with a digital ID", Icons.Outlined.VerifiedUser) {
+                                    menu = false; tool = Tool.Sign; signDigital = true; selected = null
+                                }
+                                if (vm.signatures.isNotEmpty()) MenuRow("Signatures", Icons.Outlined.Verified) { menu = false; signaturesList = true }
                                 MenuRow("Insert PDF after this page", Icons.Outlined.PictureAsPdf) {
                                     menu = false; insertPdf.launch(arrayOf("application/pdf"))
                                 }
@@ -408,16 +429,25 @@ fun Viewer(vm: EditorVM) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Chip("Signature", !signInitials) { signInitials = false }
-                        Chip("Initials", signInitials) { signInitials = true }
+                        Chip("Signature", !signInitials && !signDigital) { signInitials = false; signDigital = false }
+                        Chip("Initials", signInitials && !signDigital) { signInitials = true; signDigital = false }
+                        Chip("Digital ID", signDigital) { signDigital = true }
                         val have = if (signInitials) vm.initials else vm.signature
-                        Text(
+                        if (signDigital) {
+                            Text(
+                                "Tap the page",
+                                Modifier.weight(1f).padding(start = 6.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = { idsDialog = true }) { Text("IDs") }
+                        } else Text(
                             if (have == null) "" else "Tap the page",
                             Modifier.weight(1f).padding(start = 6.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        TextButton(onClick = { signPad = true }) {
+                        if (!signDigital) TextButton(onClick = { signPad = true }) {
                             Text(if (have != null) "Redo" else if (signInitials) "Draw initials" else "Draw signature")
                         }
                     }
@@ -505,7 +535,12 @@ fun Viewer(vm: EditorVM) {
                                         (pt.y - Comment.ICON / 2 / p.h).coerceIn(0f, 1f - Comment.ICON / p.h),
                                     )
                                     Tool.Text -> textEdit = TextEdit(p.key, existing?.let { (it as TextNote).at } ?: pt, existing as? TextNote)
-                                    Tool.Sign -> {
+                                    Tool.Sign -> if (signDigital) {
+                                        // a box 200 by 56 points, centred on the tap and kept on the page
+                                        val bw = (200f / p.w).coerceAtMost(0.9f); val bh = (56f / p.h).coerceAtMost(0.3f)
+                                        val l = (pt.x - bw / 2).coerceIn(0f, 1f - bw); val t = (pt.y - bh / 2).coerceIn(0f, 1f - bh)
+                                        digitalAt = EditorVM.SignPlace(p.key, NRect(l, t, l + bw, t + bh))
+                                    } else {
                                         val sig = if (signInitials) vm.initials else vm.signature
                                         if (sig == null) signPad = true
                                         else vm.addAnnot(p.key, placeSignature(sig, pt, p, styles.getValue(Tool.Sign), if (signInitials) 0.12f else 0.32f))
@@ -532,6 +567,27 @@ fun Viewer(vm: EditorVM) {
                 )
             }
         }
+    }
+
+    if (digitalAt != null && digitalWith == null) DigitalSignDialog(
+        vm,
+        onManage = { idsDialog = true },
+        onDismiss = { digitalAt = null },
+        onSign = { id, reason ->
+            digitalWith = id to reason
+            saveSigned.launch(vm.name.removeSuffix(".pdf").removeSuffix(".PDF") + " (signed).pdf")
+        },
+    )
+    if (idsDialog) DigitalIdsDialog(vm) { idsDialog = false }
+    if (signaturesList) SignaturesDialog(vm.signatures) { signaturesList = false }
+    breakAndThen?.let { then ->
+        AlertDialog(
+            onDismissRequest = { breakAndThen = null },
+            title = { Text("This file is digitally signed") },
+            text = { Text("Saving writes the file again, so its signatures will no longer match it and will show as broken. Save as a new file to keep the signed one as it is.") },
+            confirmButton = { TextButton(onClick = { breakAndThen = null; then() }) { Text("Save anyway") } },
+            dismissButton = { TextButton(onClick = { breakAndThen = null }) { Text("Cancel") } },
+        )
     }
 
     textEdit?.let { te ->

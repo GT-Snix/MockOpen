@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
@@ -77,6 +78,7 @@ fun SettingsScreen(vm: EditorVM, onBack: () -> Unit) {
     var clearing by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
+    var idsDialog by remember { mutableStateOf(false) }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
 
     Box(Modifier.fillMaxSize().background(Palette.Background).windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -94,6 +96,7 @@ fun SettingsScreen(vm: EditorVM, onBack: () -> Unit) {
                 GroupCard {
                     SetRow(Icons.Outlined.Draw, "Manage signatures", listOfNotNull(vm.signature, vm.initials).size.let { if (it == 0) "None saved" else "$it saved" }) { signatures = true }
                     SetRow(Icons.Outlined.Person, "Your name on comments", vm.commentName.ifBlank { "Not set" }) { naming = true }
+                    SetRow(Icons.Outlined.VerifiedUser, "Digital IDs", "For signatures anyone can check") { idsDialog = true }
                     SwitchRow(Icons.Outlined.History, "Suggest form answers", vm.rememberForms) { vm.changeRememberForms(it) }
                     SetRow(Icons.Outlined.DeleteSweep, "Forget form answers", "What you typed into forms, kept on this phone", chevron = false, last = true) { vm.forgetForms() }
                 }
@@ -131,6 +134,7 @@ fun SettingsScreen(vm: EditorVM, onBack: () -> Unit) {
         confirmButton = { TextButton(onClick = { pickFilter = false }) { Text("Close") } },
     )
     if (signatures) SignaturesDialog(vm) { signatures = false }
+    if (idsDialog) DigitalIdsDialog(vm) { idsDialog = false }
     if (naming) {
         var n by remember { mutableStateOf(vm.commentName) }
         AlertDialog(

@@ -420,6 +420,100 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         organizing = false
         viewModelScope.launch { d.readForms(PdfExtras::readForm) }
         viewModelScope.launch { d.readAnnots(PdfAnnots::read) }
+        signatures = emptyList()
+        viewModelScope.launch { readSignatures(d) }
+    }
+
+    // ---------- digital signatures (D6) ----------
+
+    /** The open document's digital signatures, checked when it opened. */
+    var signatures by mutableStateOf<List<PdfSign.Found>>(emptyList()); private set
+    var digitalIds by mutableStateOf<List<DigitalIds.Id>>(emptyList()); private set
+
+    private suspend fun readSignatures(d: Document) {
+        // A password file is read from a decrypted copy, whose bytes aren't the signed ones.
+        val file = d.original ?: return
+        if (d.password != null) return
+        val found = withContext(Dispatchers.IO) {
+            runCatching { PdfSign.read(file) { DigitalIds.identity(it) } }.getOrDefault(emptyList())
+        }
+        if (doc !== d || found.isEmpty()) return
+        signatures = found
+        val broken = found.count { it.status == PdfSign.Status.Broken }
+        say(
+            when {
+                broken > 0 -> "A digital signature in this file is broken: the file was changed after it was signed"
+                found.all { it.status == PdfSign.Status.Good } -> "Signed by " + found.map { it.signer }.distinct().joinToString(", ") + ". Menu, Signatures shows the details."
+                else -> "This file has digital signatures. Menu, Signatures shows what MockOpen could check."
+            },
+        )
+    }
+
+    fun refreshIds() { digitalIds = runCatching { DigitalIds.list() }.getOrDefault(emptyList()) }
+
+    fun createId(name: String, email: String?) = work("Making your digital ID") {
+        withContext(Dispatchers.Default) { DigitalIds.create(name, email) }
+        refreshIds()
+        say("Digital ID made for ${name.trim()}")
+    }
+
+    /** Imports a .p12 / .pfx file. [onWrongPassword] is called if the password doesn't open it. */
+    fun importId(uri: Uri, password: String, onWrongPassword: () -> Unit, onFinished: () -> Unit) = work("Importing") {
+        val bytes = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } } ?: run { say("MockOpen couldn't read that file"); onFinished(); return@work }
+        try {
+            val id = withContext(Dispatchers.Default) { DigitalIds.import(bytes, password.toCharArray()) }
+            refreshIds()
+            say("Imported ${id.name}'s digital ID. The file isn't needed any more.")
+            onFinished()
+        } catch (e: DigitalIds.WrongPassword) { onWrongPassword() } catch (e: DigitalIds.NoKey) {
+            say("That file has no private key, so it can't sign. A .cer or .crt file only holds a certificate.")
+            onFinished()
+        } catch (e: java.io.IOException) {
+            say("That isn't a .p12 or .pfx file MockOpen can read")
+            onFinished()
+        }
+    }
+
+    fun deleteId(id: DigitalIds.Id) { runCatching { DigitalIds.delete(id) }; refreshIds(); say("Deleted ${id.name}'s digital ID") }
+
+    /** A file with [id]'s certificate, to send to people so their PDF app can trust signatures made with it. */
+    fun shareCertificate(id: DigitalIds.Id, onReady: (Intent) -> Unit) {
+        val dir = File(ctx.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+        val f = File(dir, id.name.replace(Regex("[^A-Za-z0-9 ._-]"), "_").ifBlank { "certificate" } + ".cer")
+        f.writeBytes(id.cert.encoded)
+        val u = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+        onReady(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            type = "application/pkix-cert"; putExtra(Intent.EXTRA_STREAM, u); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }, id.name))
+    }
+
+    /** Where a signature's box goes: [rect] in mark space on the page with [key]. */
+    data class SignPlace(val key: Long, val rect: NRect)
+
+    /**
+     * Writes the document with every change, signs it with [id] and saves the signed copy to [uri], then
+     * opens it. Nothing changed after signing, so its signature checks out.
+     */
+    fun signTo(uri: Uri, id: DigitalIds.Id, place: SignPlace, reason: String?) = work("Signing") {
+        val d = doc ?: return@work
+        if (d.password != null) { say("MockOpen can't sign a password-protected PDF yet. Remove the password, sign, then add it back."); return@work }
+        val plain = File(ctx.cacheDir, "out/to-sign.pdf")
+        val signed = File(ctx.cacheDir, "out/signed.pdf")
+        d.writeTo(plain)
+        val index = d.pages.indexOfFirst { it.key == place.key }.coerceAtLeast(0)
+        try {
+            withContext(Dispatchers.IO) {
+                PdfSign.sign(plain, signed, id.key, id.chain, PdfSign.Place(index, place.rect), reason, TextFont.Sans.style(false, false).file)
+            }
+        } catch (e: PdfSign.TooBig) { say(e.message ?: "The ID is too big"); return@work }
+        library.writeTo(signed, uri)
+        library.keepPermission(uri)
+        val name = library.displayName(uri)
+        library.remember(uri, name)
+        refreshFiles()
+        plain.delete()
+        signed.delete()
+        open(OpenRequest(uri, OpenFrom.Picker), null)
     }
 
     /** [password] is one the user already typed for this file (in Quick Preview). */
