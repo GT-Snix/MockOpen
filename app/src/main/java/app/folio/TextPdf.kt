@@ -86,10 +86,75 @@ object TextPdf {
         }
     }
 
-    fun table(rows: List<List<String>>, out: File) {
-        val sb = SpannableStringBuilder(grid(rows))
-        val wide = (sb.lines().maxOfOrNull { it.length } ?: 0) > 90
-        write(sb, if (wide) 6.5f else 9f, Typeface.MONOSPACE, out)
+    /**
+     * Rows drawn as a ruled table: numbers right-aligned, the first row shaded and repeated on every page
+     * when [header]. Wide tables turn the page sideways and shrink; still wider ones go on across pages,
+     * a group of columns at a time.
+     */
+    fun table(rows: List<List<String>>, out: File, header: Boolean = rows.size > 1 && rows[0].isNotEmpty() && rows[0].none { it.isNotBlank() && Csv.number(it) != null }) {
+        val cols = rows.maxOfOrNull { it.size } ?: 0
+        val doc = PdfDocument()
+        try {
+            if (cols == 0) { doc.finishPage(doc.startPage(PdfDocument.PageInfo.Builder(W, H, 1).create())); out.outputStream().use { doc.writeTo(it) }; return }
+            val measure = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f }
+            val pad = 4f
+            val measureBold = TextPaint(measure).apply { typeface = Typeface.DEFAULT_BOLD }
+            val natural = (0 until cols).map { c ->
+                (rows.take(2000).withIndex().maxOf { (i, r) -> (if (header && i == 0) measureBold else measure).measureText(r.getOrElse(c) { "" }) } + 2 * pad + 1).coerceIn(24f, 200f)
+            }
+            val total = natural.sum()
+            val land = total > W - 2 * M
+            val pw = if (land) H else W; val ph = if (land) W else H
+            val room = (pw - 2 * M).toFloat()
+            val scale = (room / total).coerceIn(0.7f, 1f)
+            val size = 10f * scale
+            val widths = natural.map { it * scale }
+            // Columns that fit across one page, in groups.
+            val groups = ArrayList<IntRange>()
+            var from = 0; var used = 0f
+            for (c in 0 until cols) {
+                if (used + widths[c] > room && c > from) { groups += from until c; from = c; used = 0f }
+                used += widths[c]
+            }
+            groups += from until cols
+            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; color = Color.BLACK }
+            val bold = TextPaint(paint).apply { typeface = Typeface.DEFAULT_BOLD }
+            val rule = Paint().apply { color = 0xFFB8BCC6.toInt(); strokeWidth = 0.5f; style = Paint.Style.STROKE }
+            val shade = Paint().apply { color = 0xFFE7E9EE.toInt() }
+            val rowH = size * 1.9f
+            var page = 1
+            for (g in groups) {
+                val body = if (header) rows.drop(1) else rows
+                var i = 0
+                do {
+                    val p = doc.startPage(PdfDocument.PageInfo.Builder(pw, ph, page++).create())
+                    val c: Canvas = p.canvas
+                    var y = M.toFloat()
+                    fun row(r: List<String>, head: Boolean) {
+                        var x = M.toFloat()
+                        for (col in g) {
+                            val w = widths[col]
+                            if (head) c.drawRect(x, y, x + w, y + rowH, shade)
+                            c.drawRect(x, y, x + w, y + rowH, rule)
+                            val t = r.getOrElse(col) { "" }
+                            val tp = if (head) bold else paint
+                            val shown = android.text.TextUtils.ellipsize(t, tp, w - 2 * pad, android.text.TextUtils.TruncateAt.END).toString()
+                            val right = !head && Csv.number(t) != null
+                            val tx = if (right) x + w - pad - tp.measureText(shown) else x + pad
+                            c.drawText(shown, tx, y + rowH / 2 - (tp.descent() + tp.ascent()) / 2, tp)
+                            x += w
+                        }
+                        y += rowH
+                    }
+                    if (header) row(rows[0], true)
+                    while (i < body.size && y + rowH <= ph - M) { row(body[i], false); i++ }
+                    doc.finishPage(p)
+                } while (i < body.size)
+            }
+            out.outputStream().use { doc.writeTo(it) }
+        } finally {
+            doc.close()
+        }
     }
 
     private fun write(text: CharSequence, size: Float, face: Typeface, out: File) {

@@ -269,7 +269,7 @@ fun UnsupportedScreen(vm: EditorVM, u: EditorVM.Unsupported) {
     val (title, body) = when (u.kind) {
         FileKind.OldWord -> "This is an older Word file" to "MockOpen can show its text only. Layout and pictures may be missing."
         FileKind.Word -> "MockOpen opens .docx files" to "This kind of document (.${u.name.substringAfterLast('.', "")}) isn't supported yet. Another app on your phone may open it."
-        FileKind.Sheet -> "Spreadsheets come soon" to "MockOpen can show CSV files, but not Excel ones yet. Until it can, open this one in another app."
+        FileKind.Sheet -> "MockOpen can't open this spreadsheet" to "MockOpen opens Excel .xlsx files and CSV files. Older .xls files and OpenDocument .ods ones it can't read yet, so open this one in another app."
         FileKind.Slides -> "Slides come soon" to "MockOpen can't show PowerPoint files yet. Until it can, open this one in another app."
         FileKind.Image -> "This is a picture" to "To make it a PDF, use Images to PDF on Home."
         else -> "MockOpen can't open this file" to "It isn't a PDF, a text, code or Markdown file, or a CSV. Another app on your phone may open it."
@@ -315,65 +315,16 @@ fun MadePdfDialog(vm: EditorVM, e: CopyFolder.Entry) {
     )
 }
 
-/** The cells, with sticky row numbers; columns sized to their contents (within limits) and scrolled together. */
+/** The cells of a CSV file, through the shared grid. */
 @Composable
 private fun CsvGrid(g: GridDoc, sel: Pair<Int, Int>, onSelect: (Pair<Int, Int>) -> Unit, hits: Set<Pair<Int, Int>>, modifier: Modifier) {
-    val h = androidx.compose.foundation.rememberScrollState()
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val cols = g.columns
     val widths = remember(g.rows, cols) {
         (0 until cols).map { c -> val chars = g.rows.take(300).maxOfOrNull { it.getOrElse(c) { "" }.length } ?: 0; (chars * 9 + 28).coerceIn(72, 240).dp }
     }
     val header = g.hasHeader
-    androidx.compose.runtime.LaunchedEffect(sel) {
-        val visible = list.layoutInfo.visibleItemsInfo
-        if (visible.none { it.index == sel.first + 1 }) list.animateScrollToItem((sel.first - 3).coerceAtLeast(0))
-    }
-    val grid = Color(0xFF2E323C)
-    androidx.compose.foundation.lazy.LazyColumn(modifier.fillMaxWidth(), state = list) {
-        item {
-            Row(Modifier.background(Color(0xFF1B1E25))) {
-                Box(Modifier.width(48.dp).height(40.dp).border(0.5.dp, grid))
-                Row(Modifier.horizontalScrollShared(h)) {
-                    for (c in 0 until cols) Box(
-                        Modifier.width(widths[c]).height(40.dp).background(if (c == sel.second) Color(0xFF3A3F2A) else Color.Transparent).border(0.5.dp, grid),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(Csv.column(c), color = if (c == sel.second) Palette.Lime else Palette.Subtle, fontSize = 14.sp) }
-                }
-            }
-        }
-        items(g.rows.size) { r ->
-            val row = g.rows[r]
-            Row {
-                Box(
-                    Modifier.width(48.dp).height(44.dp).background(if (r == sel.first) Color(0xFF3A3F2A) else Color(0xFF1B1E25)).border(0.5.dp, grid),
-                    contentAlignment = Alignment.Center,
-                ) { Text("${r + 1}", color = if (r == sel.first) Palette.Lime else Palette.Subtle, fontSize = 13.sp) }
-                Row(Modifier.horizontalScrollShared(h)) {
-                    for (c in 0 until cols) {
-                        val v = row.getOrElse(c) { "" }
-                        val chosen = r == sel.first && c == sel.second
-                        val num = !(header && r == 0) && Csv.number(v) != null
-                        Box(
-                            Modifier.width(widths[c]).height(44.dp)
-                                .background(if ((r to c) in hits) Color(0x55E8A33D) else Color.Transparent)
-                                .border(if (chosen) 2.dp else 0.5.dp, if (chosen) Palette.Lime else grid)
-                                .clickable(onClickLabel = "Cell ${Csv.column(c)}${r + 1}") { onSelect(r to c) }
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = if (num) Alignment.CenterEnd else Alignment.CenterStart,
-                        ) {
-                            Text(
-                                v, color = Palette.Heading, fontSize = 15.sp, maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                fontWeight = if (header && r == 0) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    SheetGrid(g.rows.size, cols, { widths.getOrElse(it) { 88.dp } }, { r, c ->
+        val v = g.cell(r, c)
+        CellLook(v, right = !(header && r == 0) && Csv.number(v) != null, bold = header && r == 0)
+    }, sel, onSelect, hits, modifier, g.rows)
 }
-
-/** Every row scrolls sideways with the same state, so the columns stay lined up. */
-private fun Modifier.horizontalScrollShared(state: androidx.compose.foundation.ScrollState) = this.then(Modifier.horizontalScroll(state))

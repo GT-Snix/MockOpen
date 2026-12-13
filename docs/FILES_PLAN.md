@@ -64,6 +64,12 @@ Step 3 shipped in v0.7.0: .docx opens and edits (paragraph-at-a-time editing wit
 headings, lists, alignment, tables, pictures), saves with unchanged paragraphs written back untouched, and
 saves as PDF; Create makes new .docx files; Combine takes .docx; old .doc shows its text (own compound-file
 reader). Not yet: headers and footers, table structure editing, comments, track changes, .odt and .rtf.
+Step 4 shipped in v0.8.0: .xlsx opens and edits from the spreadsheet design (cell name and fx line, column
+letters and row numbers, sheet tabs with +, Find / Sort / Export / Save). Number formats, bold, fills and
+widths are shown. A small formula engine works out about 40 functions when their inputs change, in
+dependency order, across sheets; unknown functions keep Excel's saved value. Saving rewrites only changed
+cells, drops the calculation chain and asks Excel to recalculate on open. Export and Combine draw real
+tables. Not yet: cell formatting, inserting rows and columns, merged cells, charts, .xls and .ods.
 
 1. **Scanner**: camera pages, corner drag with an auto suggestion, filters Original / Auto colour /
    Grayscale / Whiteboard / Black and white, each with shadow removal; save as PDF or insert into a PDF.

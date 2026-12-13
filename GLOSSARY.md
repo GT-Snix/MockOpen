@@ -79,12 +79,20 @@ Any file MockOpen opens in its editor: plain text, code, Markdown or CSV. It is 
 _Avoid_: note (a Markdown note is one kind of text file), document (a document here is a PDF)
 
 **Save as PDF**:
-Writes a text file, a Markdown preview or a CSV's cells as a new PDF in Documents/MockOpen. The text file itself doesn't change.
-_Avoid_: export (in the UI, except the CSV bar's "Export", which does the same), convert
+Writes a text file, a Markdown preview, a Word document, or a CSV's or spreadsheet sheet's cells as a new PDF in Documents/MockOpen. The file itself doesn't change.
+_Avoid_: export (in the UI, except the grid bars' "Export", which does the same), convert
 
 **Word document**:
 A .docx file. MockOpen edits it paragraph by paragraph; paragraphs it doesn't change are written back exactly as they were.
 _Avoid_: doc (that is the older format), Google Doc (Google Docs downloads as .docx)
+
+**Spreadsheet**:
+An Excel .xlsx workbook: sheets of cells, some holding formulas. MockOpen saves only the cells that changed. A CSV is a text file shown in the same kind of grid.
+_Avoid_: workbook (in the UI), Excel file, sheet (a sheet is one tab of a spreadsheet)
+
+**Formula**:
+What a cell works out, typed after "=" on the fx line. MockOpen works out the common functions; the rest keep the value Excel saved.
+_Avoid_: function (a function is one part of a formula, like SUM)
 
 **Older Word file**:
 A .doc file (Word 97 to 2003). MockOpen shows only its text, read-only.

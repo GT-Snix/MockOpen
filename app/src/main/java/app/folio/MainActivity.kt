@@ -101,7 +101,8 @@ fun App(vm: EditorVM) {
         when {
             vm.text != null -> TextScreen(vm, vm.text!!)
             vm.grid != null -> CsvScreen(vm, vm.grid!!)
-            vm.docx != null -> DocxScreen(vm, vm.docx!!)
+            vm.docx != null -> androidx.compose.runtime.key(vm.docx) { DocxScreen(vm, vm.docx!!) }
+            vm.sheet != null -> androidx.compose.runtime.key(vm.sheet) { SheetScreen(vm, vm.sheet!!) }
             vm.unsupported != null -> UnsupportedScreen(vm, vm.unsupported!!)
             vm.scan != null && !vm.isOpen -> ScanFlow(vm)
             vm.combine != null && !vm.isOpen -> CombineScreen(vm)

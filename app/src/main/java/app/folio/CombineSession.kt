@@ -81,6 +81,20 @@ class CombineSession(private val ctx: Context, private val scope: CoroutineScope
         } catch (e: Exception) {
             item.copy(problem = "Couldn't read this Word file")
         }
+        FileKind.Sheet -> if (!item.name.substringAfterLast('.').lowercase().let { it == "xlsx" || it == "xlsm" }) item.copy(problem = "Only .xlsx spreadsheets can be combined")
+        else try {
+            // Each visible sheet becomes table pages.
+            val src = File(dir, "sheet-${item.id}.xlsx")
+            (ctx.contentResolver.openInputStream(item.uri) ?: throw IOException()).use { i -> src.outputStream().use { i.copyTo(it) } }
+            val d = SheetDoc(XlsxReader.read(DocxPackage(src)), null, item.name)
+            val rows = d.book.sheets.indices.filter { !d.book.sheets[it].hidden }.flatMap { i -> d.current = i; d.shownRows() + listOf(emptyList()) }
+            val pdf = File(dir, "sheet-${item.id}.pdf")
+            TextPdf.table(rows.dropLast(1), pdf)
+            src.delete()
+            android.os.ParcelFileDescriptor.open(pdf, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { item.copy(pages = it.pageCount, pdf = pdf) } }
+        } catch (e: Exception) {
+            item.copy(problem = "Couldn't read this spreadsheet")
+        }
         else -> item.copy(problem = "MockOpen can't combine ${item.kind.label} files yet")
     }
 

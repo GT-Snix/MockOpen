@@ -197,12 +197,12 @@ class DocxPackage(val file: File) {
     }
 
     /** Writes a copy to [out] with [replace]d parts (new ones are added at the end). Other parts are copied unchanged. */
-    fun write(out: File, replace: Map<String, ByteArray>) {
+    fun write(out: File, replace: Map<String, ByteArray>, remove: Set<String> = emptySet()) {
         ZipFile(file).use { z ->
             ZipOutputStream(out.outputStream().buffered()).use { zo ->
                 val seen = HashSet<String>()
                 for (e in z.entries()) {
-                    if (!seen.add(e.name)) continue
+                    if (!seen.add(e.name) || e.name in remove) continue
                     zo.putNextEntry(ZipEntry(e.name))
                     val r = replace[e.name]
                     if (r != null) zo.write(r) else z.getInputStream(e).use { it.copyTo(zo) }
