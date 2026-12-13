@@ -14,6 +14,14 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
   - CSV: a spreadsheet-like grid. Tap a cell to edit it on the line above the grid, add or delete rows and columns, sort by a column (numbers by value, the header row stays on top), and find
   - Saving writes the file back in the encoding and line endings it came in (UTF-8, UTF-16 or old Windows text, Windows or Unix line endings)
   - Any of them can be saved as a PDF
+- Opens and edits Word documents (.docx):
+  - Headings, bold, italic, underline, colours, lists, tables with shading, and pictures, on a white page
+  - Tap a paragraph to edit it. The format bar has bold, italic, underline, Normal / Title / Heading 1 to 3, bulleted and numbered lists, and alignment. Undo and find work too
+  - Saving changes only the paragraphs you edited. Everything else (headers, footers, comments, fields, anything MockOpen doesn't show) is written back as it was
+  - Save as PDF uses the document's own page size and margins
+  - Create a new Word document from Create
+- Old Word files (.doc, Word 97 to 2003) show their text, read-only, and can be saved as a PDF
+- Combine takes .docx files as well as PDFs and pictures
 - Create a new text file or Markdown note, and send text from another app's Share menu to MockOpen to keep it as a text file
 - Home with your recent files, a Files tab with search and sort, a Tools tab, and Settings (default scan filter, shadow removal, signature, Quick Preview, clearing Recent)
 - Quick Preview: a PDF opened from WhatsApp, Gmail or a file manager shows in a card over that app, with the app behind it blurred on Android 12+. From the card: Open in MockOpen, Share, Print, Open with another app, or one tap into PDF apps you pin in Settings. Password files unlock right in the card. It can be turned off in Settings on Home
@@ -53,7 +61,12 @@ Folio stay in Documents/Folio, and the app still lists and reuses them.
 ## Honest limits
 
 - The scanner's corner suggestion is a starting point. On a page that stands out from its desk it is usually right; on a white desk, with sheets overlapping, or with a hand over the page it often isn't, and you drag the corners. On 20 of my own photos of overlapping handwritten sheets it got about 12 right.
-- Word, Excel and PowerPoint files don't open yet. MockOpen shows what kind of file it is and offers Open with. They are the next steps (see docs/FILES_PLAN.md).
+- Excel and PowerPoint files don't open yet. MockOpen shows what kind of file it is and offers Open with. They are the next steps (see docs/FILES_PLAN.md). Neither do .odt and .rtf documents.
+- Word documents are shown reflowed to the phone's width, not page by page as Word lays them out. Headers, footers, footnotes, text boxes, comments and columns aren't shown (they stay in the file). Table rows and columns can't be added or removed yet, only their text edited.
+- In an edited paragraph, bookmarks, field codes and tracked changes are kept, but a link or a simple field's text becomes plain text if you type inside it. Spelling marks are dropped.
+- Editing works one paragraph at a time, so a selection can't span two paragraphs.
+- MockOpen reads .docx files written the usual way (Word, Google Docs, LibreOffice, Pages, most libraries). A file written with unusual XML prefixes says it can't be read rather than showing it wrong.
+- Old .doc files show text only, with no formatting, pictures or table layout. Password-protected ones don't open.
 - The code colours come from a simple pass over keywords, strings and comments, not a real parser, so unusual code can be coloured a bit wrong. It never changes the text.
 - Text files over 1 MB open read-only, and files over 8 MB don't open as text.
 - A CSV is shown as plain cells: no formulas, and nothing is worked out. "Export" makes a PDF of the cells as text in columns, not a drawn table.

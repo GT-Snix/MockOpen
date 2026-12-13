@@ -81,3 +81,11 @@ _Avoid_: note (a Markdown note is one kind of text file), document (a document h
 **Save as PDF**:
 Writes a text file, a Markdown preview or a CSV's cells as a new PDF in Documents/MockOpen. The text file itself doesn't change.
 _Avoid_: export (in the UI, except the CSV bar's "Export", which does the same), convert
+
+**Word document**:
+A .docx file. MockOpen edits it paragraph by paragraph; paragraphs it doesn't change are written back exactly as they were.
+_Avoid_: doc (that is the older format), Google Doc (Google Docs downloads as .docx)
+
+**Older Word file**:
+A .doc file (Word 97 to 2003). MockOpen shows only its text, read-only.
+_Avoid_: legacy document

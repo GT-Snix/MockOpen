@@ -61,7 +61,7 @@ fun CombineScreen(vm: EditorVM) {
         val left = c.add(uris)
         if (left > 0) vm.say("Only ${CombineSession.MAX} files can be combined at once; $left weren't added")
     }
-    fun add() = pick.launch(arrayOf("application/pdf", "image/*"))
+    fun add() = pick.launch(arrayOf("application/pdf", "image/*", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
     LaunchedEffect(Unit) { if (c.items.isEmpty()) add() }
     fun leave() { if (c.items.isEmpty()) vm.endCombine() else confirmLeave = true }
     BackHandler { leave() }
@@ -80,7 +80,7 @@ fun CombineScreen(vm: EditorVM) {
                 Text("Add file", color = Color(0xFFB9A6F0), fontSize = 17.sp)
             }
             if (c.items.size == 1) Text("Add at least one more file.", color = Palette.Subtle, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
-            Text("Hold a file and drag it to change the order. PDFs and pictures for now.", color = Palette.Subtle, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
+            Text("Hold a file and drag it to change the order. PDFs, pictures and Word files.", color = Palette.Subtle, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
         }
         Column(Modifier.clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(Palette.Card).padding(16.dp)) {
             Row(

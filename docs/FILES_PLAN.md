@@ -60,6 +60,10 @@ from the user's designs). Text to PDF is left for step 2, where it comes with th
 Step 2 shipped in v0.6.0: text, code, Markdown and CSV open and edit, from the code editor, README.md and
 grid designs, and any of them can be saved as a PDF. "Open a file" takes every kind of file now. Kinds that
 aren't supported yet get the doc_unknown or doc_old_format screen with Open with.
+Step 3 shipped in v0.7.0: .docx opens and edits (paragraph-at-a-time editing with the design's format bar,
+headings, lists, alignment, tables, pictures), saves with unchanged paragraphs written back untouched, and
+saves as PDF; Create makes new .docx files; Combine takes .docx; old .doc shows its text (own compound-file
+reader). Not yet: headers and footers, table structure editing, comments, track changes, .odt and .rtf.
 
 1. **Scanner**: camera pages, corner drag with an auto suggestion, filters Original / Auto colour /
    Grayscale / Whiteboard / Black and white, each with shadow removal; save as PDF or insert into a PDF.

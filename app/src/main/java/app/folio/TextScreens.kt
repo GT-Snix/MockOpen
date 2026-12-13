@@ -172,7 +172,8 @@ fun TextScreen(vm: EditorVM, doc: TextDoc) {
             HorizontalDivider(color = Line)
             Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${doc.value.position()} • ${doc.format.label} • ${doc.language.label}" + if (doc.readOnly) " • Read-only" else "",
+                    if (doc.kind == FileKind.OldWord) "Text only • Read-only" else
+                        "${doc.value.position()} • ${doc.format.label} • ${doc.language.label}" + if (doc.readOnly) " • Read-only" else "",
                     color = Palette.Subtle, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1,
                 )
                 if (!doc.readOnly) LimeButton("Save", enabled = doc.dirty) { vm.saveText() }
@@ -266,7 +267,8 @@ fun UnsupportedScreen(vm: EditorVM, u: EditorVM.Unsupported) {
     val ctx = LocalContext.current
     BackHandler { vm.closeText() }
     val (title, body) = when (u.kind) {
-        FileKind.Word, FileKind.OldWord -> "Word files come next" to "MockOpen can't show Word documents yet. Until it can, open this one in another app."
+        FileKind.OldWord -> "This is an older Word file" to "MockOpen can show its text only. Layout and pictures may be missing."
+        FileKind.Word -> "MockOpen opens .docx files" to "This kind of document (.${u.name.substringAfterLast('.', "")}) isn't supported yet. Another app on your phone may open it."
         FileKind.Sheet -> "Spreadsheets come soon" to "MockOpen can show CSV files, but not Excel ones yet. Until it can, open this one in another app."
         FileKind.Slides -> "Slides come soon" to "MockOpen can't show PowerPoint files yet. Until it can, open this one in another app."
         FileKind.Image -> "This is a picture" to "To make it a PDF, use Images to PDF on Home."
@@ -282,9 +284,15 @@ fun UnsupportedScreen(vm: EditorVM, u: EditorVM.Unsupported) {
             Text(body, color = Palette.Subtle, fontSize = 16.sp, textAlign = TextAlign.Center)
         }
         Column(Modifier.padding(16.dp)) {
-            LimeButton("Open with", Modifier.fillMaxWidth()) { sendFile(ctx, u.uri, u.name, openWith = true) }
-            Spacer(Modifier.height(10.dp))
-            OutlineButton("Share", Modifier.fillMaxWidth()) { sendFile(ctx, u.uri, u.name, openWith = false) }
+            if (u.kind == FileKind.OldWord) {
+                LimeButton("Show text", Modifier.fillMaxWidth()) { vm.showOldText(u) }
+                Spacer(Modifier.height(10.dp))
+                OutlineButton("Open with", Modifier.fillMaxWidth()) { sendFile(ctx, u.uri, u.name, openWith = true) }
+            } else {
+                LimeButton("Open with", Modifier.fillMaxWidth()) { sendFile(ctx, u.uri, u.name, openWith = true) }
+                Spacer(Modifier.height(10.dp))
+                OutlineButton("Share", Modifier.fillMaxWidth()) { sendFile(ctx, u.uri, u.name, openWith = false) }
+            }
         }
     }
 }

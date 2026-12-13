@@ -55,7 +55,7 @@ class GridDoc(uri: Uri?, name: String, rows: List<List<String>>, val sep: Char, 
     var uri by mutableStateOf(uri)
     var name by mutableStateOf(name)
     var rows by mutableStateOf(rows); private set
-    private var saved = rows
+    private var saved by mutableStateOf(rows)
     val dirty: Boolean get() = rows != saved
     private val undoStack = ArrayDeque<List<List<String>>>()
     private val redoStack = ArrayDeque<List<List<String>>>()

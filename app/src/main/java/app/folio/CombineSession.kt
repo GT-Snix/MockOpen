@@ -24,7 +24,7 @@ import java.util.Locale
  * other kinds join in as MockOpen learns to turn them into pages.
  */
 class CombineSession(private val ctx: Context, private val scope: CoroutineScope) {
-    data class Item(val id: Long, val uri: Uri, val name: String, val kind: FileKind, val pages: Int?, val problem: String? = null)
+    data class Item(val id: Long, val uri: Uri, val name: String, val kind: FileKind, val pages: Int?, val problem: String? = null, val pdf: File? = null)
 
     companion object { const val MAX = 12 }
 
@@ -69,6 +69,18 @@ class CombineSession(private val ctx: Context, private val scope: CoroutineScope
         } catch (e: Exception) {
             item.copy(problem = "Couldn't read this PDF")
         }
+        FileKind.Word -> if (!item.name.substringAfterLast('.').lowercase().let { it == "docx" || it == "docm" || it == "dotx" }) item.copy(problem = "Only .docx Word files can be combined")
+        else try {
+            // A Word file becomes PDF pages now, so its page count shows and combining is quick.
+            val src = File(dir, "word-${item.id}.docx")
+            (ctx.contentResolver.openInputStream(item.uri) ?: throw IOException()).use { i -> src.outputStream().use { i.copyTo(it) } }
+            val pdf = File(dir, "word-${item.id}.pdf")
+            DocxPdf.write(DocxDoc(DocxReader.read(DocxPackage(src)), null, item.name), pdf)
+            src.delete()
+            android.os.ParcelFileDescriptor.open(pdf, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { item.copy(pages = it.pageCount, pdf = pdf) } }
+        } catch (e: Exception) {
+            item.copy(problem = "Couldn't read this Word file")
+        }
         else -> item.copy(problem = "MockOpen can't combine ${item.kind.label} files yet")
     }
 
@@ -80,8 +92,9 @@ class CombineSession(private val ctx: Context, private val scope: CoroutineScope
                 items.toList().forEachIndexed { i, item ->
                     progress("Adding ${i + 1} of ${items.size}")
                     val f = File(dir, "part-$i.pdf")
-                    when (item.kind) {
-                        FileKind.Image -> if (PdfOps.imagesToPdf(ctx, listOf(item.uri), f) == 0) throw IOException("${item.name} couldn't be read")
+                    when {
+                        item.pdf != null -> item.pdf.copyTo(f, overwrite = true)
+                        item.kind == FileKind.Image -> if (PdfOps.imagesToPdf(ctx, listOf(item.uri), f) == 0) throw IOException("${item.name} couldn't be read")
                         else -> (ctx.contentResolver.openInputStream(item.uri) ?: throw IOException("${item.name} couldn't be read"))
                             .use { input -> f.outputStream().use { input.copyTo(it) } }
                     }

@@ -34,7 +34,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
-            <!-- Text, code, Markdown and CSV files open straight in the editor (no Quick Preview card yet). -->
+            <!-- Text, code, Markdown, CSV and Word files open straight in the editor (no Quick Preview card yet). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -47,6 +47,8 @@
                 <data android:mimeType="application/x-sh" />
                 <data android:mimeType="application/x-yaml" />
                 <data android:mimeType="application/sql" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/msword" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

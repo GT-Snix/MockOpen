@@ -124,6 +124,7 @@ fun Home(vm: EditorVM) {
         tool = { t -> pendingTool = t; openForTool.launch(arrayOf("application/pdf")) },
         allTools = { tab = Tab.Tools },
         text = { md -> vm.newText(md) },
+        word = { vm.newWord() },
     )
 
     // A home-screen shortcut asked for a picker.
@@ -184,7 +185,7 @@ fun Home(vm: EditorVM) {
 private class HomeActions(
     val open: () -> Unit, val scan: () -> Unit, val create: () -> Unit, val images: () -> Unit,
     val combine: () -> Unit, val blank: () -> Unit, val tool: (EditorVM.StartWith?) -> Unit, val allTools: () -> Unit,
-    val text: (markdown: Boolean) -> Unit,
+    val text: (markdown: Boolean) -> Unit, val word: () -> Unit,
 )
 
 // ---------------------------------------------------------------- Home tab
@@ -384,6 +385,7 @@ private fun ToolsTab(a: HomeActions) {
                 ToolRow("Images to PDF", "Turn photos into one PDF", R.drawable.art_tool_images_to_pdf, a.images)
                 ToolRow("Combine files", "Join up to 12 PDFs and pictures into one PDF", R.drawable.art_tool_combine, a.combine)
                 ToolRow("Blank PDF", "Start from an empty A4 page", Icons.AutoMirrored.Outlined.NoteAdd, a.blank)
+                ToolRow("Word document", "Write with headings, lists and bold; saved as .docx", Icons.Outlined.EditNote) { a.word() }
                 ToolRow("Text file", "Write plain text or code; save it, or make it a PDF", Icons.Outlined.EditNote) { a.text(false) }
                 ToolRow("Markdown note", "Headings, lists and tables, with a preview", Icons.Outlined.EditNote, last = true) { a.text(true) }
             }
@@ -454,6 +456,7 @@ private fun CreateSheet(a: HomeActions, onClose: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         GroupCard(Modifier.background(Palette.Background)) {
             CreateRow("Blank PDF", { KindPage(FileKind.Pdf, 40.dp) }) { onClose(); a.blank() }
+            CreateRow("Word document", { KindPage(FileKind.Word, 40.dp) }) { onClose(); a.word() }
             CreateRow("Text file", { KindPage(FileKind.Code, 40.dp) }) { onClose(); a.text(false) }
             CreateRow("Markdown note", { KindPage(FileKind.Markdown, 40.dp) }) { onClose(); a.text(true) }
             CreateRow("Images to PDF", { Image(painterResource(R.drawable.art_tool_images_to_pdf), null, Modifier.size(44.dp)) }) { onClose(); a.images() }

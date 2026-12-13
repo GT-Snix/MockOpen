@@ -131,6 +131,8 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     var text by mutableStateOf<TextDoc?>(null); private set
     /** The open CSV file. */
     var grid by mutableStateOf<GridDoc?>(null); private set
+    /** The open Word document. */
+    var docx by mutableStateOf<DocxDoc?>(null); private set
     /** A file MockOpen can't show yet (Word, Excel, PowerPoint for now): its own screen offers Open with. */
     data class Unsupported(val uri: Uri, val name: String, val kind: FileKind)
     var unsupported by mutableStateOf<Unsupported?>(null)
@@ -138,8 +140,42 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     var madePdf by mutableStateOf<CopyFolder.Entry?>(null)
 
     /** Whichever file is open has unsaved changes. */
-    val anyDirty: Boolean get() = (isOpen && dirty) || text?.dirty == true || grid?.dirty == true
-    val openName: String get() = text?.name ?: grid?.name ?: name
+    val anyDirty: Boolean get() = (isOpen && dirty) || text?.dirty == true || grid?.dirty == true || docx?.dirty == true
+    val openName: String get() = text?.name ?: grid?.name ?: docx?.name ?: name
+
+    private val docxDir = File(app.cacheDir, "docx").apply { deleteRecursively(); mkdirs() }
+
+    /** Opens a .docx: MockOpen reads it from a private copy, so saving can write the original in one go. */
+    private suspend fun openDocx(target: Uri, title: String) {
+        val f = File(docxDir, "open-${System.nanoTime()}.docx")
+        library.fetch(target, f)
+        val content = withContext(Dispatchers.IO) {
+            try { DocxReader.read(DocxPackage(f)) } catch (e: IOException) { f.delete(); throw e }
+            catch (e: Exception) { f.delete(); throw IOException("MockOpen couldn't read $title. It may be damaged.") }
+        }
+        closeAll()
+        docx = DocxDoc(content, target, title)
+    }
+
+    /** A new, empty Word document (Create, then "Word document"), saved into Documents/MockOpen. */
+    fun newWord() = work("Creating") {
+        if (anyDirty) return@work say("Save or close $openName first")
+        val f = File(docxDir, "new-${System.nanoTime()}.docx").apply { writeBytes(DocxPackage.blank()) }
+        val content = withContext(Dispatchers.IO) { DocxReader.read(DocxPackage(f)) }
+        closeAll()
+        val d = DocxDoc(content, null, "Document " + SimpleDateFormat("d MMM yyyy", Locale.US).format(Date()) + ".docx")
+        docx = d
+        d.blocks.firstOrNull()?.let { d.activate(it.id, 0) }
+    }
+
+    /** "Show text" for an old .doc: its text, read-only. */
+    fun showOldText(u: Unsupported) = work("Reading") {
+        val f = File(ctx.cacheDir, "out/old.doc").apply { parentFile?.mkdirs() }
+        library.fetch(u.uri, f)
+        val body = withContext(Dispatchers.IO) { try { OldDoc.text(f.readBytes()) } finally { f.delete() } }
+        closeAll()
+        text = TextDoc(u.uri, u.name, FileKind.OldWord, body, TextFormat.NEW, readOnly = true)
+    }
 
     /** A new, empty text file (Create, then "Text file"). It is saved into Documents/MockOpen. */
     fun newText(markdown: Boolean = false) {
@@ -192,25 +228,28 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     private fun closeAll() {
         if (isOpen) close()
-        text = null; grid = null; unsupported = null
+        text = null; grid = null; unsupported = null; dropDocx()
     }
 
-    /** Closes the open text or CSV file without saving. */
-    fun closeText() { text = null; grid = null; unsupported = null; library.reloadRecents(); refreshFiles() }
+    private fun dropDocx() { docx?.content?.pkg?.file?.delete(); docx = null }
+
+    /** Closes the open text, CSV or Word file without saving. */
+    fun closeText() { text = null; grid = null; unsupported = null; dropDocx(); library.reloadRecents(); refreshFiles() }
 
     /**
      * Saves the open text or CSV file over itself. A new file, or one MockOpen may not write to, is saved
      * into Documents/MockOpen instead, and the editor carries on with that copy.
      */
     fun saveText(close: Boolean = false) = work("Saving") {
-        val t = text; val g = grid
-        val (name, bytes) = when {
-            t != null -> t.name to t.format.encode(t.value.text)
-            g != null -> g.name to g.format.encode(g.text())
+        val t = text; val g = grid; val w = docx
+        val f = File(ctx.cacheDir, "out/save.bin").apply { parentFile?.mkdirs() }
+        val name = when {
+            t != null -> t.name.also { f.writeBytes(t.format.encode(t.value.text)) }
+            g != null -> g.name.also { f.writeBytes(g.format.encode(g.text())) }
+            w != null -> w.name.also { val parts = withContext(Dispatchers.Default) { w.bytes() }; withContext(Dispatchers.IO) { w.content.pkg.write(f, parts) } }
             else -> return@work
         }
-        val uri = t?.uri ?: g?.uri
-        val f = File(ctx.cacheDir, "out/save.txt").apply { parentFile?.mkdirs(); writeBytes(bytes) }
+        val uri = t?.uri ?: g?.uri ?: w?.uri
         val wroteOver = uri != null && library.replace(f, uri)
         val at = if (wroteOver) uri!! else {
             library.copyFolder.create(name) { out -> withContext(Dispatchers.IO) { f.inputStream().use { it.copyTo(out) } } }
@@ -219,6 +258,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val shown = library.displayName(at)
         t?.apply { this.uri = at; this.name = shown; saved = value.text }
         g?.apply { this.uri = at; this.name = shown; markSaved() }
+        w?.apply { this.uri = at; this.name = shown; markSaved() }
         library.remember(at, shown)
         refreshFiles()
         if (close) closeText()
@@ -231,12 +271,13 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     /** Writes the open text, Markdown or CSV file as a PDF into Documents/MockOpen. */
     fun textToPdf() = work("Making PDF") {
-        val t = text; val g = grid
-        val name = (t?.name ?: g?.name ?: return@work).substringBeforeLast('.')
+        val t = text; val g = grid; val w = docx
+        val name = (t?.name ?: g?.name ?: w?.name ?: return@work).substringBeforeLast('.')
         val f = File(ctx.cacheDir, "out/text.pdf").apply { parentFile?.mkdirs() }
         withContext(Dispatchers.Default) {
             when {
                 g != null -> TextPdf.table(g.rows, f)
+                w != null -> DocxPdf.write(w, f)
                 t!!.kind == FileKind.Markdown -> TextPdf.markdown(Markdown.parse(t.value.text), f)
                 else -> TextPdf.text(t.value.text, code = t.kind == FileKind.Code, f)
             }
@@ -310,6 +351,7 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
 
     /** Makes [d] the open document; the one it replaces is closed. Its form fields are read in the background. */
     private fun show(d: Document) {
+        text = null; grid = null; unsupported = null; dropDocx()
         slot.put(d)
         bitmaps.clear()
         organizing = false
@@ -342,8 +384,13 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         val kind = FileKind.of(file.title, mime).let { if (it == FileKind.Other) sniff(file.target) else it }
         when (kind) {
             FileKind.Pdf -> {}
-            FileKind.Text, FileKind.Code, FileKind.Markdown, FileKind.Csv -> {
-                try { openText(file.target, file.title, kind) } catch (e: Library.NoAccess) {
+            FileKind.Text, FileKind.Code, FileKind.Markdown, FileKind.Csv, FileKind.Word -> {
+                val ext = file.title.substringAfterLast('.', "").lowercase()
+                if (kind == FileKind.Word && ext !in setOf("docx", "docm", "dotx")) {
+                    closeAll(); unsupported = Unsupported(file.target, file.title, kind)
+                    library.remember(file.target, file.title, file.origin); refreshFiles(); return@work
+                }
+                try { if (kind == FileKind.Word) openDocx(file.target, file.title) else openText(file.target, file.title, kind) } catch (e: Library.NoAccess) {
                     if (req.from == OpenFrom.Recent && req.recent != null) { lostRecent = req.recent; return@work }
                     throw e
                 }
@@ -368,7 +415,6 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         } catch (e: com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) {
             askPassword = PasswordAsk(req, file.title, wrong = true); return@work
         }
-        text = null; grid = null; unsupported = null
         show(d)
         library.remember(file.target, file.title, file.origin)
         refreshFiles()
