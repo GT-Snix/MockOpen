@@ -322,6 +322,49 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         })
     }
 
+    /** What the open text, Word, CSV or Excel file can be saved as. */
+    fun saveKinds(): List<SaveKind> = when {
+        docx != null -> listOf(SaveKind.Pdf, SaveKind.Odt, SaveKind.Rtf, SaveKind.Html, SaveKind.Md, SaveKind.Txt)
+        grid != null -> listOf(SaveKind.Pdf, SaveKind.Xlsx)
+        sheet != null -> listOf(SaveKind.Pdf, SaveKind.Csv)
+        text?.kind == FileKind.Markdown -> listOf(SaveKind.Pdf, SaveKind.Html)
+        else -> listOf(SaveKind.Pdf)
+    }
+
+    /**
+     * Makes the open file as a [k] and calls [pickName] with a name for it, so the screen can ask where it
+     * goes; [saveConverted] then writes it there. PDF goes straight into Documents/MockOpen.
+     */
+    fun saveAsKind(k: SaveKind, pickName: (String) -> Unit) {
+        if (k == SaveKind.Pdf) { textToPdf(); return }
+        work("Making ${k.label.substringBefore(" (")}") {
+            beforeSave?.invoke()
+            val w = docx; val g = grid; val x = sheet; val t = text
+            val base = (w?.name ?: g?.name ?: x?.name ?: t?.name ?: return@work).substringBeforeLast('.') +
+                (x?.let { if (it.book.sheets.count { s -> !s.hidden } > 1) " - " + it.sheet.name else "" } ?: "")
+            val out = File(ctx.cacheDir, "out/converted").apply { parentFile?.mkdirs(); delete() }
+            withContext(Dispatchers.Default) {
+                when {
+                    w != null -> {
+                        val m = DocxExport.model(w)
+                        when (k) {
+                            SaveKind.Odt -> out.writeBytes(DocxExport.odt(m))
+                            SaveKind.Rtf -> out.writeText(DocxExport.rtf(m), Charsets.US_ASCII)
+                            SaveKind.Html -> out.writeText(DocxExport.html(m, base))
+                            SaveKind.Md -> out.writeText(DocxExport.markdown(m))
+                            else -> out.writeText(DocxExport.text(m))
+                        }
+                    }
+                    g != null -> out.writeBytes(XlsxReader.fromRows(g.rows, base))
+                    x != null -> out.writeText(Csv.write(x.shownRows(), ','))
+                    t != null -> out.writeText(Markdown.html(t.value.text, base))
+                }
+            }
+            converted = out
+            pickName("$base.${k.ext}")
+        }
+    }
+
     /** Writes the open text, Markdown or CSV file as a PDF into Documents/MockOpen. */
     fun textToPdf() = work("Making PDF") {
         beforeSave?.invoke()

@@ -159,13 +159,40 @@ object XlsxReader {
     }
 
     /** A new workbook with one empty sheet called Sheet1. */
-    fun blank(): ByteArray {
+    fun blank(): ByteArray = fromRows(emptyList())
+
+    /** Plain numbers (not ones with leading zeros, like a postcode) are stored as numbers, the rest as text. */
+    private val plainNumber = Regex("^-?(0|[1-9]\\d{0,14})(\\.\\d+)?$")
+
+    /**
+     * A new workbook with one sheet, [sheet], holding [rows] (a CSV's cells, say): numbers as numbers, and
+     * everything else as text exactly as it was, so nothing is turned into a date or loses its zeros.
+     */
+    fun fromRows(rows: List<List<String>>, sheet: String = "Sheet1"): ByteArray {
+        val data = StringBuilder()
+        rows.forEachIndexed { r, row ->
+            if (row.all { it.isEmpty() }) return@forEachIndexed
+            data.append("<row r=\"").append(r + 1).append("\">")
+            row.forEachIndexed { c, v ->
+                if (v.isEmpty()) return@forEachIndexed
+                val ref = Addr.name(r, c)
+                if (plainNumber.matches(v)) data.append("<c r=\"").append(ref).append("\"><v>").append(v).append("</v></c>")
+                else {
+                    val clean = v.filter { it == '\t' || it == '\n' || it == '\r' || it >= ' ' }
+                    data.append("<c r=\"").append(ref).append("\" t=\"inlineStr\"><is><t xml:space=\"preserve\">")
+                    Xml.esc(clean, false, data)
+                    data.append("</t></is></c>")
+                }
+            }
+            data.append("</row>")
+        }
+        val name = StringBuilder().also { Xml.esc(sheet.take(31).replace(Regex("[\\\\/?*\\[\\]:]"), "_").ifBlank { "Sheet1" }, true, it) }.toString()
         val parts = linkedMapOf(
             "[Content_Types].xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""",
             "_rels/.rels" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""",
-            "xl/workbook.xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>""",
+            "xl/workbook.xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="$name" sheetId="1" r:id="rId1"/></sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>""",
             "xl/_rels/workbook.xml.rels" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""",
-            "xl/worksheets/sheet1.xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>""",
+            "xl/worksheets/sheet1.xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>$data</sheetData></worksheet>""",
             "xl/styles.xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>""",
         )
         val out = ByteArrayOutputStream()

@@ -10,15 +10,15 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
 - Opens text, code, Markdown and CSV files too, and edits them:
   - Code: line numbers, colours for about 20 languages, a row of the keys a phone keyboard hides (Tab, brackets, quotes), and the line and column you're on
   - Find and replace, with undo by words rather than letters
-  - Markdown: a Preview / Edit switch. The preview shows headings, lists, tasks, quotes, code blocks, tables and links
-  - CSV: a spreadsheet-like grid. Tap a cell to edit it on the line above the grid, add or delete rows and columns, sort by a column (numbers by value, the header row stays on top), and find
+  - Markdown: a Preview / Edit switch. The preview shows headings, lists, tasks, quotes, code blocks, tables and links. Save as makes a PDF or a web page
+  - CSV: a spreadsheet-like grid. Tap a cell to edit it on the line above the grid, add or delete rows and columns, sort by a column (numbers by value, the header row stays on top), and find. Save as makes a PDF or an Excel workbook, with numbers as numbers and codes like 007 kept as text
   - Saving writes the file back in the encoding and line endings it came in (UTF-8, UTF-16 or old Windows text, Windows or Unix line endings)
   - Any of them can be saved as a PDF
 - Opens and edits Word documents (.docx):
   - Headings, bold, italic, underline, colours, lists, tables with shading, and pictures, on a white page
   - Tap a paragraph to edit it. The format bar has bold, italic, underline, Normal / Title / Heading 1 to 3, bulleted and numbered lists, and alignment. Undo and find work too
   - Saving changes only the paragraphs you edited. Everything else (headers, footers, comments, fields, anything MockOpen doesn't show) is written back as it was
-  - Save as PDF uses the document's own page size and margins
+  - Save as makes a PDF (in the document's own page size and margins), an OpenDocument file (.odt) for LibreOffice, RTF, a web page, Markdown or plain text
   - Create a new Word document from Create
 - Old Word files (.doc, Word 97 to 2003) show their text, read-only, and can be saved as a PDF
 - Opens and edits Excel workbooks (.xlsx):
@@ -27,7 +27,7 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
   - The formulas it works out: + - * / ^ & and comparisons, SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, COUNTBLANK, PRODUCT, MEDIAN, IF, IFERROR, IFNA, AND, OR, NOT, ROUND, ROUNDUP, ROUNDDOWN, INT, ABS, SQRT, POWER, MOD, PI, SUMIF, COUNTIF, AVERAGEIF, VLOOKUP, HLOOKUP, CONCATENATE, CONCAT, LEN, LEFT, RIGHT, MID, UPPER, LOWER, TRIM
   - Sort by a column (the header stays on top, and a total row below the data stays put), find across all sheets, undo and redo
   - Saving changes only the cells you edited and the results that changed. Everything else (charts, pictures, other sheets, styles) is written back as it was
-  - Export makes a PDF of the sheet as a drawn table, and Create makes a new spreadsheet
+  - Save as makes a PDF of the sheet as a drawn table, or a CSV of the sheet's values as shown. Create makes a new spreadsheet
 - Shows PowerPoint presentations (.pptx and .ppsx), view-only:
   - Every slide as PowerPoint draws it: text with its bullets and fonts, shapes, pictures, tables, simple charts, SmartArt, and the backgrounds and colours that come from the deck's theme and layouts
   - Swipe between slides, or tap one in the strip along the bottom. Each slide's speaker notes show under it, and hidden slides are marked
@@ -67,7 +67,7 @@ A small PDF and document app for Android, formerly called Folio (the app ID is s
 - Opens password-protected PDFs, and adds, changes or removes a password (AES-256) when you save
 - Makes a smaller copy for upload limits: pick a level or a size in KB, optionally with grey pictures
 - Saves every page as a JPEG into a folder you pick
-- Saves a PDF as a Word document: paragraphs with their bold and italic, headings worked out from the text size, a new Word page for each PDF page, and scanned pages as pictures. Or as plain text, keeping the PDF's lines
+- Save as other kinds (in the PDF menu) gathers the PDF's exports in one place. Saves a PDF as a Word document: paragraphs with their bold and italic, headings worked out from the text size, a new Word page for each PDF page, and scanned pages as pictures. Or as plain text, keeping the PDF's lines
 - File info: pages, page size, PDF version, author, dates, password and form fields
 
 ## Building
@@ -97,6 +97,7 @@ Folio stay in Documents/Folio, and the app still lists and reuses them.
 - Spreadsheet cells can't be formatted yet (bold, colours, number formats), and rows and columns can't be inserted or deleted. Merged cells show as separate cells, and charts, pictures, comments and conditional colours aren't shown (they stay in the file).
 - Sorting moves rows whose formulas only use their own row. It stops at the first empty row or the first row with a formula that reads other rows.
 - Very large sheets (millions of cells) may be too big for a phone's memory, and MockOpen says so.
+- A Word document saved as another kind keeps its headings, lists, bold, italic, underline, strike, colours, links, tables and pictures, but not its fonts, headers, footers, footnotes, text boxes or table column widths (tables get equal columns in RTF and OpenDocument). Markdown and plain text leave the pictures out.
 - Word documents are shown reflowed to the phone's width, not page by page as Word lays them out. Headers, footers, footnotes, text boxes, comments and columns aren't shown (they stay in the file). Table rows and columns can't be added or removed yet, only their text edited.
 - In an edited paragraph, bookmarks, field codes and tracked changes are kept, but a link or a simple field's text becomes plain text if you type inside it. Spelling marks are dropped.
 - Editing works one paragraph at a time, so a selection can't span two paragraphs.

@@ -97,4 +97,66 @@ object Markdown {
         if (at < text.length) out += Plain(text.substring(at))
         return out
     }
+
+    /** The Markdown in [src] as a web page called [title]. */
+    fun html(src: String, title: String): String = buildString {
+        fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        fun inline(t: String) = spans(t).joinToString("") { s ->
+            when (s) {
+                is Plain -> esc(s.text).replace("\n", "<br>")
+                is Link -> "<a href=\"${esc(s.url)}\">${esc(s.text)}</a>"
+                is Styled -> {
+                    var x = esc(s.text)
+                    if (s.code) x = "<code>$x</code>"
+                    if (s.strike) x = "<s>$x</s>"
+                    if (s.italic) x = "<em>$x</em>"
+                    if (s.bold) x = "<strong>$x</strong>"
+                    x
+                }
+            }
+        }
+        append("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>").append(esc(title)).append("</title>\n")
+        append("<style>body{font-family:-apple-system,Roboto,Arial,sans-serif;max-width:46em;margin:2em auto;padding:0 1em;line-height:1.5}")
+        append("pre{background:#f4f4f4;padding:.8em;overflow:auto}code{background:#f4f4f4;padding:0 .2em}blockquote{border-left:3px solid #ccc;margin:0;padding-left:1em;color:#555}")
+        append("table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:4px 8px}</style>\n</head>\n<body>\n")
+        val open = ArrayList<Pair<Boolean, Int>>() // (ordered, depth)
+        fun closeTo(depth: Int) { while (open.isNotEmpty() && open.last().second > depth) append("</li></").append(if (open.removeAt(open.lastIndex).first) "ol" else "ul").append(">\n") }
+        for (b in parse(src)) {
+            if (b is Item) {
+                closeTo(b.depth)
+                val ordered = b.ordered != null
+                val top = open.lastOrNull()
+                fun start() = append(if (ordered) (if (b.ordered != 1) "<ol start=\"${b.ordered}\">" else "<ol>") else "<ul>")
+                when {
+                    top == null || top.second < b.depth -> { start(); open += ordered to b.depth }
+                    top.first != ordered -> {
+                        // a list of the other kind starts at the same depth
+                        append("</li></").append(if (top.first) "ol" else "ul").append(">\n"); start()
+                        open[open.lastIndex] = ordered to b.depth
+                    }
+                    else -> append("</li>\n")
+                }
+                append("<li>")
+                b.task?.let { append("<input type=\"checkbox\" disabled").append(if (it) " checked" else "").append("> ") }
+                append(inline(b.text))
+                continue
+            }
+            closeTo(-1)
+            when (b) {
+                is Heading -> append("<h${b.level}>").append(inline(b.text)).append("</h${b.level}>\n")
+                is Para -> append("<p>").append(inline(b.text)).append("</p>\n")
+                is Quote -> append("<blockquote><p>").append(inline(b.text)).append("</p></blockquote>\n")
+                is Code -> append("<pre><code").append(if (b.lang.isNotEmpty()) " class=\"language-${esc(b.lang)}\"" else "").append('>').append(esc(b.text)).append("</code></pre>\n")
+                is Table -> {
+                    append("<table>\n<tr>"); b.head.forEach { append("<th>").append(inline(it)).append("</th>") }; append("</tr>\n")
+                    b.rows.forEach { r -> append("<tr>"); r.forEach { append("<td>").append(inline(it)).append("</td>") }; append("</tr>\n") }
+                    append("</table>\n")
+                }
+                Rule -> append("<hr>\n")
+                is Item -> {}
+            }
+        }
+        closeTo(-1)
+        append("</body>\n</html>\n")
+    }
 }

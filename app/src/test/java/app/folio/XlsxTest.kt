@@ -254,3 +254,36 @@ class XlsxTest {
         assertFalse(d.dirty)
     }
 }
+
+class SaveAsOtherKindsTest {
+    @Test fun csvRowsBecomeAWorkbook() {
+        val rows = listOf(
+            listOf("Name", "Postcode", "Amount", "Note"),
+            listOf("Asha", "007", "1250.5", "=1+2"),
+            listOf("Ravi & Co <ltd>", "560001", "-3", "tab\there"),
+        )
+        val f = java.io.File.createTempFile("csv", ".xlsx").apply { writeBytes(XlsxReader.fromRows(rows, "Data: 2026")) }
+        val d = SheetDoc(XlsxReader.read(DocxPackage(f)), null, f.name)
+        assertEquals("Data_ 2026", d.sheet.name)
+        assertEquals("Asha", d.shown(1, 0))
+        // a postcode with a leading zero stays text; plain numbers are numbers
+        assertEquals("007", d.shown(1, 1))
+        assertEquals(CellValue.Num(1250.5), d.sheet.cells[Addr.key(1, 2)]!!.value)
+        assertEquals(CellValue.Num(560001.0), d.sheet.cells[Addr.key(2, 1)]!!.value)
+        // nothing is taken for a formula
+        assertEquals(null, d.sheet.cells[Addr.key(1, 3)]!!.formula)
+        assertEquals("=1+2", d.shown(1, 3))
+        assertEquals("Ravi & Co <ltd>", d.shown(2, 0))
+        // and back to CSV, as shown
+        assertEquals("Name,Postcode,Amount,Note\nAsha,007,1250.5,=1+2\nRavi & Co <ltd>,560001,-3,tab\there\n", Csv.write(d.shownRows(), ','))
+    }
+
+    @Test fun markdownBecomesAWebPage() {
+        val html = Markdown.html("# Notes\n\nSome **bold** & <tags>.\n\n- one\n  - inner\n- two\n\n3. three\n\n```kt\nval x = 1 < 2\n```\n", "Notes")
+        assertTrue(html, "<h1>Notes</h1>" in html)
+        assertTrue(html, "<p>Some <strong>bold</strong> &amp; &lt;tags&gt;.</p>" in html)
+        assertTrue(html, "<ul><li>one<ul><li>inner</li></ul>\n</li>\n<li>two</li></ul>" in html)
+        assertTrue(html, "<ol start=\"3\"><li>three</li></ol>" in html)
+        assertTrue(html, "<pre><code class=\"language-kt\">val x = 1 &lt; 2</code></pre>" in html)
+    }
+}

@@ -178,6 +178,57 @@ class DocxTest {
         val m = listMarkers(ps, n)
         assertEquals("III)", m[1]); assertEquals("IV)", m[2])
     }
+    // ---------- saving as other kinds of file ----------
+
+    @Test fun savesAsTextMarkdownAndHtml() {
+        val d = open(docx(sample))
+        val m = DocxExport.model(d)
+        val txt = DocxExport.text(m)
+        assertEquals("Employment Contract\nBold plainlink\n1. one\n2. two\nRole\tSalary\n", txt)
+        val md = DocxExport.markdown(m)
+        assertTrue(md, md.startsWith("# Employment Contract\n\n**Bold** plain[link](http://x.y)\n\n1. one\n2. two\n\n| Role | Salary |\n| --- | --- |\n"))
+        val html = DocxExport.html(m, "Contract")
+        assertTrue(html, "<h1><strong>Employment Contract</strong></h1>" in html)
+        assertTrue(html, "<strong>Bold </strong>plain<a href=\"http://x.y\">link</a>" in html)
+        assertTrue(html, "<ol><li>one</li>\n<li>two</li></ol>" in html)
+        assertTrue(html, "<td style=\"background:#EEEEEE\"><p>Role</p></td>" in html)
+    }
+
+    @Test fun savesAsRtfAndOdt() {
+        val d = open(docx(sample))
+        val m = DocxExport.model(d)
+        val rtf = DocxExport.rtf(m)
+        assertTrue(rtf.startsWith("{\\rtf1"))
+        assertTrue(rtf, "{\\b\\fs22 Bold }" in rtf)
+        assertTrue(rtf, "\\cell" in rtf && "\\row" in rtf)
+        assertEquals(rtf.count { it == '{' }, rtf.count { it == '}' })
+        val odt = DocxExport.odt(m)
+        val z = java.util.zip.ZipInputStream(odt.inputStream())
+        val first = z.nextEntry!!
+        assertEquals("mimetype", first.name)
+        assertEquals(java.util.zip.ZipEntry.STORED, first.method)
+        val parts = HashMap<String, String>()
+        parts[first.name] = String(z.readBytes())
+        while (true) { val e = z.nextEntry ?: break; parts[e.name] = String(z.readBytes()) }
+        assertEquals("application/vnd.oasis.opendocument.text", parts["mimetype"])
+        val content = parts["content.xml"]!!
+        // well-formed XML
+        javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(content.byteInputStream())
+        javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(parts["styles.xml"]!!.byteInputStream())
+        assertTrue(content, "<text:h text:style-name=\"Heading_20_1\" text:outline-level=\"1\">" in content)
+        assertTrue(content, "<text:list text:style-name=\"LNum\">" in content)
+        assertTrue(content, "<table:table-cell table:style-name=\"C1\"" in content)
+        File("build/export-check").apply { mkdirs() }.let { dir ->
+            File(dir, "sample.odt").writeBytes(odt); File(dir, "sample.rtf").writeText(rtf)
+            File(dir, "sample.html").writeText(DocxExport.html(m, "Contract"))
+            val real = open(File(javaClass.classLoader!!.getResource("Mac_Report.docx")!!.toURI()))
+            val rm = DocxExport.model(real)
+            File(dir, "report.odt").writeBytes(DocxExport.odt(rm)); File(dir, "report.rtf").writeText(DocxExport.rtf(rm))
+            File(dir, "report.html").writeText(DocxExport.html(rm, "Report")); File(dir, "report.md").writeText(DocxExport.markdown(rm))
+            File(dir, "report.txt").writeText(DocxExport.text(rm))
+        }
+    }
+
 }
 
 class OldAndOtherWordFilesTest {
@@ -206,4 +257,5 @@ class OldAndOtherWordFilesTest {
         d.content.pkg.write(out, d.bytes())
         assertEquals(text, DocxDoc(DocxReader.read(DocxPackage(out)), null, "x").plainText())
     }
+
 }

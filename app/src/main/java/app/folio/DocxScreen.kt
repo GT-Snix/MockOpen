@@ -164,6 +164,8 @@ fun DocxScreen(vm: EditorVM, d: DocxDoc) {
     val focus = LocalFocusManager.current
     var menu by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    var saveAs by remember { mutableStateOf(false) }
+    SaveAsHost(vm, saveAs) { saveAs = false }
     var finding by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var current by remember { mutableIntStateOf(0) }
@@ -196,7 +198,7 @@ fun DocxScreen(vm: EditorVM, d: DocxDoc) {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = Palette.Heading) }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Redo") }, { menu = false; d.redo() }, enabled = d.canRedo)
-                    DropdownMenuItem({ Text("Save as PDF") }, { menu = false; vm.textToPdf() })
+                    DropdownMenuItem({ Text("Save as…") }, { menu = false; saveAs = true })
                     d.uri?.let { u -> DropdownMenuItem({ Text("Open with") }, { menu = false; sendFile(ctx, u, d.name, openWith = true) }) }
                 }
             }
@@ -220,7 +222,7 @@ fun DocxScreen(vm: EditorVM, d: DocxDoc) {
         if (!keyboard) ActionBar("Save", { vm.saveText() }, mainEnabled = d.dirty || d.uri == null) {
             BarAction("Find") { d.deactivate(); focus.clearFocus(); finding = true }
             BarAction("Share", enabled = d.uri != null) { d.uri?.let { sendFile(ctx, it, d.name, openWith = false) } }
-            BarAction("Export") { vm.textToPdf() }
+            BarAction("Save as") { saveAs = true }
         }
     }
     if (leaving) AlertDialog(

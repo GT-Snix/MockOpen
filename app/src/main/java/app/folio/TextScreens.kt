@@ -104,6 +104,10 @@ fun TextScreen(vm: EditorVM, doc: TextDoc) {
     var menu by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var saveAs by remember { mutableStateOf(false) }
+    SaveAsHost(vm, saveAs) { saveAs = false }
+    val many = vm.saveKinds().size > 1
+    fun saveOther() { if (many) saveAs = true else vm.textToPdf() }
     val focus = remember { FocusRequester() }
     val matches = remember(doc.value.text, query, finding) { if (finding) findAll(doc.value.text, query) else emptyList() }
     if (current >= matches.size) current = 0
@@ -130,7 +134,7 @@ fun TextScreen(vm: EditorVM, doc: TextDoc) {
                     DropdownMenuItem({ Text("Find") }, { menu = false; preview = false; finding = true; replacing = false })
                     if (!doc.readOnly) DropdownMenuItem({ Text("Find and replace") }, { menu = false; preview = false; finding = true; replacing = true })
                     if (doc.uri == null) DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = true })
-                    DropdownMenuItem({ Text("Save as PDF") }, { menu = false; vm.textToPdf() })
+                    DropdownMenuItem({ Text(if (many) "Save as…" else "Save as PDF") }, { menu = false; saveOther() })
                     doc.uri?.let { u ->
                         DropdownMenuItem({ Text("Share") }, { menu = false; sendFile(ctx, u, doc.name, openWith = false) })
                         DropdownMenuItem({ Text("Open with") }, { menu = false; sendFile(ctx, u, doc.name, openWith = true) })
@@ -165,7 +169,7 @@ fun TextScreen(vm: EditorVM, doc: TextDoc) {
                 scrollTo = matches.getOrNull(current)?.first, focus = focus, modifier = Modifier.fillMaxSize(),
             )
         }
-        if (preview) ActionBar(main = "Save as PDF", onMain = vm::textToPdf) {
+        if (preview) ActionBar(main = if (many) "Save as…" else "Save as PDF", onMain = ::saveOther) {
             BarAction("Edit") { preview = false }
             if (doc.dirty) BarAction("Save") { vm.saveText() }
         } else Column {
@@ -197,6 +201,8 @@ fun CsvScreen(vm: EditorVM, g: GridDoc) {
     var leaving by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
+    var saveAs by remember { mutableStateOf(false) }
+    SaveAsHost(vm, saveAs) { saveAs = false }
     var finding by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var current by remember { mutableIntStateOf(0) }
@@ -232,7 +238,7 @@ fun CsvScreen(vm: EditorVM, g: GridDoc) {
         ActionBar("Save", { vm.saveText() }, mainEnabled = g.dirty) {
             BarAction("Find") { finding = true }
             BarAction("Sort") { sorting = true }
-            BarAction("Export") { vm.textToPdf() }
+            BarAction("Save as") { saveAs = true }
         }
     }
     if (sorting) AlertDialog(

@@ -221,6 +221,7 @@ fun Viewer(vm: EditorVM) {
     var signPad by remember { mutableStateOf(false) }
     var signInitials by remember { mutableStateOf(false) }
     var signDigital by remember { mutableStateOf(false) }
+    var pdfSaveAs by remember { mutableStateOf(false) }
     var editingLine by remember { mutableStateOf<Pair<Long, PdfTextEdit.Line>?>(null) }
     var digitalAt by remember { mutableStateOf<EditorVM.SignPlace?>(null) }
     var digitalWith by remember { mutableStateOf<Pair<DigitalIds.Id, String?>?>(null) }
@@ -374,9 +375,7 @@ fun Viewer(vm: EditorVM) {
                                     menu = false; passwordDialog = true
                                 }
                                 MenuRow("Make a smaller copy", Icons.Outlined.Compress) { menu = false; compressDialog = true }
-                                MenuRow("Save pages as pictures", Icons.Outlined.PhotoLibrary) { menu = false; pictureFolder.launch(null) }
-                                MenuRow("Save as a Word document", Icons.Outlined.Description) { menu = false; vm.convert(word = true) { saveWord.launch(it) } }
-                                MenuRow("Save as text", Icons.AutoMirrored.Outlined.ShortText) { menu = false; vm.convert(word = false) { saveText.launch(it) } }
+                                MenuRow("Save as other kinds…", Icons.Outlined.Description) { menu = false; pdfSaveAs = true }
                                 if (doc?.hasForm == true) {
                                     MenuRow(
                                         if (doc.flatten) "Flatten form on save: on" else "Flatten form on save: off",
@@ -583,6 +582,13 @@ fun Viewer(vm: EditorVM) {
         },
     )
     if (idsDialog) DigitalIdsDialog(vm) { idsDialog = false }
+    if (pdfSaveAs) SaveAsDialog(
+        listOf(
+            SaveOption("Word document (.docx)", "Paragraphs you can edit; scanned pages come out as pictures") { vm.convert(word = true) { saveWord.launch(it) } },
+            SaveOption("Plain text (.txt)", "Just the words, line by line") { vm.convert(word = false) { saveText.launch(it) } },
+            SaveOption("Pictures (.jpg)", "One picture per page, into a folder you choose") { pictureFolder.launch(null) },
+        ),
+    ) { pdfSaveAs = false }
     editingLine?.let { (key, line) ->
         EditLineDialog(line, onDismiss = { editingLine = null }) { text -> editingLine = null; vm.editLine(key, line, text) }
     }

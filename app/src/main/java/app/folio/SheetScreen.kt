@@ -100,6 +100,8 @@ fun SheetScreen(vm: EditorVM, d: SheetDoc) {
         d.current = h.sheet; sel = h.r to h.c
     }
     vm.beforeSave = { if (editingCell) commit() }
+    var saveAs by remember { mutableStateOf(false) }
+    SaveAsHost(vm, saveAs) { saveAs = false }
     BackHandler { if (finding) finding = false else if (editingCell) { commit(); focus.clearFocus() } else leave() }
 
     val s = d.sheet
@@ -186,7 +188,7 @@ fun SheetScreen(vm: EditorVM, d: SheetDoc) {
         if (!keyboard) ActionBar("Save", { vm.saveText() }, mainEnabled = d.dirty || d.uri == null) {
             BarAction("Find") { finding = true }
             BarAction("Sort") { sorting = true }
-            BarAction("Export") { vm.textToPdf() }
+            BarAction("Save as") { if (editingCell) commit(); saveAs = true }
         }
     }
     if (sorting) AlertDialog(
