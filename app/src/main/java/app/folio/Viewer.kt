@@ -154,6 +154,7 @@ private val TOOLS = listOf(
     ToolInfo(Tool.Highlight, "Highlight", Icons.Outlined.BorderColor),
     ToolInfo(Tool.Markup, "Mark text", Icons.Outlined.FormatUnderlined),
     ToolInfo(Tool.Text, "Text", Icons.Outlined.TextFields),
+    ToolInfo(Tool.EditText, "Edit text", Icons.Outlined.EditNote),
     ToolInfo(Tool.Comment, "Comment", Icons.Outlined.AddComment),
     ToolInfo(Tool.Box, "Box", Icons.Outlined.CropSquare),
     ToolInfo(Tool.Shapes, "Shapes", Icons.Outlined.Category),
@@ -220,6 +221,7 @@ fun Viewer(vm: EditorVM) {
     var signPad by remember { mutableStateOf(false) }
     var signInitials by remember { mutableStateOf(false) }
     var signDigital by remember { mutableStateOf(false) }
+    var editingLine by remember { mutableStateOf<Pair<Long, PdfTextEdit.Line>?>(null) }
     var digitalAt by remember { mutableStateOf<EditorVM.SignPlace?>(null) }
     var digitalWith by remember { mutableStateOf<Pair<DigitalIds.Id, String?>?>(null) }
     var idsDialog by remember { mutableStateOf(false) }
@@ -455,6 +457,7 @@ fun Viewer(vm: EditorVM) {
                     tool == Tool.Eraser -> Hint("Drag across marks to remove them.")
                     tool == Tool.Select -> Hint("Tap a mark to select it, drag to move it.")
                     tool == Tool.Comment -> Hint("Tap the page to add a comment. Tap a comment to read or answer it.")
+                    tool == Tool.EditText -> Hint("Tap a line of the PDF's own text to change it.")
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ToolBar(tool) { t -> tool = t; selected = null }
@@ -530,6 +533,7 @@ fun Viewer(vm: EditorVM) {
                             onComment = { c -> openComment = p.key to c },
                             onTap = { pt, existing ->
                                 when (tool) {
+                                    Tool.EditText -> vm.lineAt(p, pt) { editingLine = p.key to it }
                                     Tool.Comment -> newComment = p.key to Pt(
                                         (pt.x - Comment.ICON / 2 / p.w).coerceIn(0f, 1f - Comment.ICON / p.w),
                                         (pt.y - Comment.ICON / 2 / p.h).coerceIn(0f, 1f - Comment.ICON / p.h),
@@ -579,6 +583,9 @@ fun Viewer(vm: EditorVM) {
         },
     )
     if (idsDialog) DigitalIdsDialog(vm) { idsDialog = false }
+    editingLine?.let { (key, line) ->
+        EditLineDialog(line, onDismiss = { editingLine = null }) { text -> editingLine = null; vm.editLine(key, line, text) }
+    }
     if (signaturesList) SignaturesDialog(vm.signatures) { signaturesList = false }
     breakAndThen?.let { then ->
         AlertDialog(

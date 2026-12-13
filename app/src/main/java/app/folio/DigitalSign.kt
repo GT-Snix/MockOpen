@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.focusRequester
 import java.text.DateFormat
 import java.util.Date
 
@@ -243,4 +244,33 @@ private fun SignatureRow(f: PdfSign.Found) {
             lines.forEach { Text(it, style = small, color = if (f.status == PdfSign.Status.Broken && it === lines.first()) bad else dim) }
         }
     }
+}
+
+/** Changing a line of the PDF's own text: the words, and the font MockOpen will use for them. */
+@Composable
+fun EditLineDialog(line: PdfTextEdit.Line, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    // the cursor starts at the end of the line
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(line.text, androidx.compose.ui.text.TextRange(line.text.length))) }
+    val text = field.text
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit text") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(field, { field = it.copy(text = it.text.replace("\n", " ")) }, Modifier.fillMaxWidth().focusRequester(focus))
+                val look = buildList {
+                    add(line.font.name); if (line.bold) add("bold"); if (line.italic) add("italic")
+                    add("%.1f pt".format(line.size))
+                }.joinToString(" ")
+                Text(
+                    "The file's font is ${line.fontName}; the new text uses MockOpen's $look, so it can look a little different. Leave it empty to take the line out.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = text.trim() != line.text, onClick = { onDone(text) }) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

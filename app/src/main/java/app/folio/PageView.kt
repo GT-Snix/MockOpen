@@ -44,7 +44,7 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-enum class Tool { Hand, Select, Pen, Highlight, Markup, Text, Comment, Box, Shapes, Whiteout, Sign, Marks, Eraser }
+enum class Tool { Hand, Select, Pen, Highlight, Markup, Text, EditText, Comment, Box, Shapes, Whiteout, Sign, Marks, Eraser }
 
 /**
  * How the tool draws. [width] is the line width in points, the text size for Text, and the mark size for Marks.
@@ -305,7 +305,7 @@ fun PageView(
                 erased.clear()
             }
         }
-        Tool.Text, Tool.Sign, Tool.Comment -> Modifier.pointerInput(tool, dw, rot) {
+        Tool.Text, Tool.EditText, Tool.Sign, Tool.Comment -> Modifier.pointerInput(tool, dw, rot) {
             detectTapGestures { o ->
                 val p = norm(o)
                 if (tool == Tool.Comment) commentAt(p)?.let { commentTap(it); return@detectTapGestures }

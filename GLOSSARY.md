@@ -67,6 +67,10 @@ _Avoid_: certificate (that is only the public half), key
 A cryptographic signature over the file's bytes that anyone can check, shown as a box with the signer's name. Different from a drawn **Signature**, which is a mark.
 _Avoid_: e-signature, certified signature
 
+**Edit text**:
+Changing a line of the PDF's own text: its glyphs are taken out of the page and the new words added as a text box on the same baseline.
+_Avoid_: replace (Find and replace is for text files), retype
+
 **Find form fields**:
 Turning a flat form's blanks (lines, empty boxes, small squares) into **Form fields**, found in the page's picture and named after the words beside them.
 _Avoid_: detect, auto-form, OCR (no text is read from pictures)

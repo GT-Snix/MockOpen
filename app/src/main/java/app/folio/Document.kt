@@ -380,15 +380,43 @@ class Document private constructor(
             val old = sources[id] ?: continue
             moved[id] = addSource(name) { f -> n += PdfExtras.addFields(old.file, byIndex, f) }
         }
+        moveToCopies(moved)
+        return n
+    }
+
+    /**
+     * Moves every page and field value of the sources in [moved] (old id to its edited whole-file copy) to the
+     * copy, in one undo step; [then] may change the moved pages further in the same step. The copies keep every
+     * annotation where it was, so the marks read from them carry over.
+     */
+    private fun moveToCopies(moved: Map<Int, PageSource>, then: (PageRef) -> PageRef = { it }) {
         synchronized(annotsRead) { annotsRead += moved.values.map { it.id } }
-        // The copy keeps every annotation where it was and adds the fields after them.
         val carried = HashMap<Pair<Int, Int>, List<Annot>>()
         for ((oldId, ns) in moved) for (i in ns.sizes.indices) imported[oldId to i]?.let { carried[ns.id to i] = it }
         if (carried.isNotEmpty()) imported = imported + carried
-        val newPages = pages.map { p -> moved[p.sourceId]?.let { p.copy(sourceId = it.id) } ?: p }
+        val newPages = pages.map { p -> then(moved[p.sourceId]?.let { p.copy(sourceId = it.id) } ?: p) }
         val newValues = values.mapKeys { (ref, _) -> moved[ref.sourceId]?.let { ref.copy(sourceId = it.id) } ?: ref }
         change { pages = newPages; values = newValues }
-        return n
+    }
+
+    /**
+     * Replaces a line of the page's own text (E1): its glyphs are taken out of a copy of the file where they
+     * can be (or covered with white where they can't), and [note] (the new words, if any) goes on the line.
+     */
+    suspend fun editLine(pageKey: Long, line: PdfTextEdit.Line, note: TextNote?, newId: () -> Long) {
+        val page = pages.firstOrNull { it.key == pageKey } ?: return
+        val add = listOfNotNull(note)
+        if (line.removable) {
+            val old = sources[page.sourceId] ?: return
+            val copy = addSource(name) { f -> PdfTextEdit.remove(old.file, page.index, line.glyphs, f) }
+            moveToCopies(mapOf(page.sourceId to copy)) { p -> if (p.key == pageKey) p.copy(annots = p.annots + add) else p }
+        } else {
+            // text inside a form object can't be taken out: white goes over it
+            val pad = 0.6f
+            val r = line.rect
+            val cover = Box(newId(), NRect(r.l - pad / page.w, r.t - pad / page.h, r.r + pad / page.w, r.b + pad / page.h), 0xFFFFFFFF.toInt(), 0f, true)
+            change { pages = pages.map { p -> if (p.key == pageKey) p.copy(annots = p.annots + cover + add) else p } }
+        }
     }
 
     // ---------- inserting ----------

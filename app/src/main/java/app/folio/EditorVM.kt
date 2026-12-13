@@ -424,6 +424,49 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { readSignatures(d) }
     }
 
+    // ---------- editing the PDF's own text (E1) ----------
+
+    /** The line of the page's text at [pt]; [onLine] gets it, or the user is told why there's none. */
+    fun lineAt(p: PageRef, pt: Pt, onLine: (PdfTextEdit.Line) -> Unit) = work("Reading the text") {
+        val d = doc ?: return@work
+        val src = d.source(p.sourceId) ?: return@work
+        val glyphs = withContext(Dispatchers.IO) { runCatching { PdfTextEdit.glyphs(src.file, p.index) }.getOrNull() }
+        if (glyphs == null) { say("MockOpen couldn't read this page's text"); return@work }
+        if (glyphs.none { it.visible }) {
+            say(if (glyphs.isEmpty()) "This page has no text to edit. It may be a scan; cover it and add text instead." else "This page's text is hidden under a scan's picture, so there's nothing to edit")
+            return@work
+        }
+        val line = PdfTextEdit.lineAt(glyphs, pt, p.w, p.h)
+        if (line == null) say("Tap right on a line of text. Text that runs up or down the page can't be edited.")
+        else onLine(line)
+    }
+
+    /** Puts [text] in place of [line] on the page with [key]; an empty [text] just takes the line out. */
+    fun editLine(key: Long, line: PdfTextEdit.Line, text: String) = work("Editing") {
+        val d = doc ?: return@work
+        val p = d.pages.firstOrNull { it.key == key } ?: return@work
+        val note = text.trim().takeIf { it.isNotEmpty() }?.let {
+            TextNote(
+                Ids.next(), Pt(line.rect.l, line.baseline - line.size * TextMeasure.BASELINE / p.h), it, line.size, line.color,
+                font = line.font, bold = line.bold, italic = line.italic,
+            )
+        }
+        try {
+            d.editLine(key, line, note) { Ids.next() }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            say("MockOpen couldn't take that line out of the page, so nothing was changed"); return@work
+        }
+        d.readForms(PdfExtras::readForm)
+        say(
+            when {
+                !line.removable -> "That text is inside a drawing, so it was covered with white rather than taken out"
+                note == null -> "Line taken out. Undo brings it back."
+                else -> "Text changed. It's now a text box you can move or edit with Text."
+            },
+        )
+    }
+
     // ---------- digital signatures (D6) ----------
 
     /** The open document's digital signatures, checked when it opened. */
