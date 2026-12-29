@@ -71,4 +71,4 @@ The full list, with the details. The short, friendlier version is in the [README
 
 ## Where files go
 
-PDFs opened from other apps are copied to Documents/MockOpen. Copies made while the app was called Folio stay in Documents/Folio, and the app still lists and reuses them. The app ID is still `app.folio`, so MockOpen updates Folio installs and keeps their files.
+PDFs opened from other apps are copied to Documents/MockOpen. Copies made while the app was called Folio stay in Documents/Folio, and the app still lists and reuses them, as long as it hasn't been uninstalled since. The app ID is still `app.folio`, but installs from before 29 December 2026 were signed with a different key and have to be uninstalled once before this one goes on.

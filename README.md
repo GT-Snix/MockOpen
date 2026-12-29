@@ -70,7 +70,7 @@ The only permission it asks for is the microphone, and only when you record a vo
 2. Open it. Android will ask you to allow installs from your browser, because it isn't from the Play Store.
 3. Open any file, tap Open with, and pick MockOpen.
 
-It used to be called Folio. If you still have that one, this updates it and keeps your files.
+**Already have MockOpen or Folio from before 29 December 2026?** Uninstall it first. MockOpen has its own signing key now, and Android won't install it over the old one. Uninstalling loses your digital IDs, saved signatures, form answers and settings. Files in Documents/MockOpen and Documents/Folio stay on your phone, but you'll need to open them with Open a file. This only happens once.
 
 ## What it can't do
 
