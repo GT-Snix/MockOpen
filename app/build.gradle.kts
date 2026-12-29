@@ -18,13 +18,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The release key lives outside the repo. build.sh finds it and passes its password in from the
+    // Mac's Keychain. Without them, the build falls back to the local debug key, so anyone can still
+    // build and try MockOpen.
+    val releaseKey = System.getenv("MOCKOPEN_KEYSTORE")?.let(::file)?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseKey != null) create("mockopenRelease") {
+            storeFile = releaseKey
+            storePassword = System.getenv("MOCKOPEN_KEYSTORE_PASSWORD")
+            keyAlias = "mockopen"
+            keyPassword = System.getenv("MOCKOPEN_KEYSTORE_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the local debug key so the APK installs straight away.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("mockopenRelease") ?: signingConfigs.getByName("debug")
         }
     }
     buildFeatures { compose = true }
