@@ -104,3 +104,7 @@ It's Kotlin and Jetpack Compose. You need the Android command-line tools (Homebr
 ```
 
 The Word, Excel and PowerPoint parts are MockOpen's own code. The PDF side stands on [pdfbox-android](https://github.com/TomRoush/PdfBox-Android) and Android's own PDF renderer. Credits are in [THIRD_PARTY.md](THIRD_PARTY.md), and where it's going next is in [docs/FILES_PLAN.md](docs/FILES_PLAN.md).
+
+## Licence
+
+[AGPL-3.0](LICENSE). Use it, change it, build on it. If you share your version, share its code too, under the same licence. The Roboto fonts and pdfbox-android keep their own licence, Apache 2.0.
