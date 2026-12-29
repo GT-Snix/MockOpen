@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="216" height="216" role="img" aria-label="MockOpen logo">
+  <rect width="108" height="108" rx="24" fill="#101217"/>
+  <g transform="translate(5.39 5.2) scale(0.0784)">
+    <path fill="#D5F669" d="M580,515 L660,672 L570,805 Q500,830 345,828 Z"/>
+    <path fill="#9B78F0" d="M345,828 Q500,830 570,805 L468,962 L250,962 Z"/>
+    <path fill="#D5F669" d="M380,283 L627,283 L990,962 L806,962 L535,423 L458,423 Z"/>
+  </g>
+</svg>
